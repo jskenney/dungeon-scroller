@@ -589,6 +589,10 @@ function playCues(world) {
       case 'land': cue = 'land'; break;
       case 'splash': cue = 'land'; break;
       case 'crush': cue = 'hit'; break;
+      case 'drown': case 'scorch': cue = 'hurt'; break;
+      case 'catch': cue = 'cast'; break;
+      case 'burnt': cue = 'break'; break;
+      case 'douse': cue = 'land'; break;
       case 'ability': cue = ABILITY_CUE[e.kind]; break;
       case 'teleport': cue = 'teleport'; break;
       case 'damage': cue = e.team === 'hero' ? 'hurt' : 'hit'; break;

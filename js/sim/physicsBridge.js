@@ -19,7 +19,7 @@
 //
 // Pure simulation: no drawing, no DOM.
 
-import { allMaterials, createPlanckWorld, emptyScene } from '../../vendor/physics-workshop.mjs';
+import { allMaterials, createPlanckWorld, emptyScene, DROP_AREA } from '../../vendor/physics-workshop.mjs';
 import { TILE } from '../level/level.js';
 import { isFree } from './physics.js';
 
@@ -57,6 +57,15 @@ const CRUSH_MOST = 80;
 export const PIN_WEIGHT = 1;
 /** A thing sliding or tumbling into the hero faster than this (px/s) moves the hero along with it. */
 const NUDGE_SPEED = 20;
+/** How much of the screen one drop of loose water stands for (px²), and how few drops round somebody still count as water. */
+const DROP_PX2 = DROP_AREA * PX_PER_M * PX_PER_M;
+const FEW_DROPS = 4;
+/** How thick a fan is, front to back (px). */
+const FAN_DEPTH = 18;
+/** Quarter turns anticlockwise from pointing right, as the engine counts a fan's direction. */
+const TURNS = { right: 0, up: 1, left: 2, down: 3 };
+
+const STILL_AIR = Object.freeze({ x: 0, y: 0 });
 
 export class PhysicsBridge {
   /**
@@ -74,7 +83,34 @@ export class PhysicsBridge {
       doc.bodies.push({ id: `@pool${i}`, kind: 'fixed', material: 'ice', shapes: [box(rect)], pose: centre(rect), props: { role: 'water' } });
       return rect;
     });
+    // ---- wind: a steady one across the whole level (-5 to 5; each unit is 1.5 m/s to the right), and fans
+    doc.world.wind = Math.max(-5, Math.min(5, settings.wind ?? 0));
+    /** Fans: {rect, dir} in pixels, for drawing. Each blows along its direction for 7 m (336 px), hardest close to. */
+    this.fans = (settings.fans ?? []).map((f, i) => {
+      const l = f.col * TILE, t = f.row * TILE, dir = f.dir in TURNS ? f.dir : 'right';
+      // A grate against the back of its tile, blowing across the tile and beyond.
+      const rect = dir === 'right' ? { l, t, r: l + FAN_DEPTH, b: t + TILE } : dir === 'left' ? { l: l + TILE - FAN_DEPTH, t, r: l + TILE, b: t + TILE }
+        : dir === 'up' ? { l, t: t + TILE - FAN_DEPTH, r: l + TILE, b: t + TILE } : { l, t, r: l + TILE, b: t + FAN_DEPTH };
+      doc.bodies.push({ id: `@fan${i}`, kind: 'fixed', material: 'steel', shapes: [box(rect)], pose: centre(rect), props: { role: 'fan', dir: TURNS[dir] } });
+      return { rect, dir };
+    });
+    // ---- fire: places that burn for ever, unless loose water puts them out
+    /** Fires: {id, rect, out} in pixels. */
+    this.fires = (settings.fires ?? []).map((f, i) => {
+      const rect = { l: f.col * TILE, t: f.row * TILE + (f.inset ?? 0), r: (f.col + (f.cols ?? 1)) * TILE, b: (f.row + (f.rows ?? 1)) * TILE };
+      doc.bodies.push({ id: `@fire${i}`, kind: 'fixed', material: 'stone', shapes: [box(rect)], pose: centre(rect), props: { role: 'fire' } });
+      return { id: `@fire${i}`, rect, out: false };
+    });
+    // ---- loose water: a place filled with drops when the level starts, which then pour and find their own level
+    for (const [i, w] of (settings.water ?? []).entries()) {
+      const rect = { l: w.col * TILE, t: w.row * TILE + (w.inset ?? 0), r: (w.col + (w.cols ?? 1)) * TILE, b: (w.row + (w.rows ?? 1)) * TILE };
+      doc.bodies.push({ id: `@water${i}`, kind: 'fixed', material: 'ice', shapes: [box(rect)], pose: centre(rect), props: { role: 'liquid' } });
+    }
     this.engine = createPlanckWorld(doc);
+    /** Everything alight now, as rectangles in pixels: the fires that are not out, and things that have caught. */
+    this.flames = this.fires.map(f => f.rect);
+    /** Loose water as the engine has it: the first `count` of x and y, in metres with y up. */
+    this.loose = this.engine.drops();
     /** Objects the engine moves, by engine id. */
     this.things = new Map();
     this.nextId = 1;
@@ -90,6 +126,7 @@ export class PhysicsBridge {
     /** How much is resting on the hero's head, in kg. Worked out at each step. */
     this.burden = 0;
     this.dt = 1 / 60;
+    this.windy = doc.world.wind !== 0;
   }
 
   /**
@@ -324,6 +361,38 @@ export class PhysicsBridge {
 
     this.engine.step(dt);
 
+    // ---- fire and loose water
+    for (const e of this.engine.takeEvents()) {
+      if (e.kind === 'douse') {
+        const fire = this.fires.find(f => f.id === e.body);
+        if (fire && !fire.out) { fire.out = true; this.events.push({ type: 'douse', x: (fire.rect.l + fire.rect.r) / 2, y: fire.rect.t }); }
+      }
+    }
+    // A thing that is burning gets smaller, and in the end is gone.
+    for (const m of this.engine.takeMelts()) {
+      const thing = this.things.get(m.id);
+      if (!thing) continue;
+      const shape = m.now?.shapes?.[0];
+      if (shape?.type === 'box') {
+        const k = px(shape.hw) / thing.hw;
+        thing.hw *= k; thing.hh = px(shape.hh); thing.pivot = { x: thing.pivot.x * k, y: thing.pivot.y * k };
+        thing.object.shrink = (thing.object.shrink ?? 1) * k;
+      } else if (!m.now) {
+        this.events.push({ type: 'burnt', x: thing.last.x, y: thing.last.y });
+        thing.object.gone = true; thing.object.thing = null;
+        this.things.delete(thing.id);
+        if (thing.top) this.unblock(thing.top);
+        if (this.standingOn === thing) this.standingOn = null;
+      }
+    }
+    const alight = this.engine.burning();
+    for (const thing of this.things.values()) {
+      const now = alight.includes(thing.id);
+      if (now && !thing.burning) this.events.push({ type: 'catch', x: thing.last.x, y: thing.last.y });
+      thing.burning = thing.object.burning = now;
+    }
+    this.loose = this.engine.drops();
+
     // ---- bring the objects back
     for (const thing of this.things.values()) {
       const before = thing.last;
@@ -368,6 +437,9 @@ export class PhysicsBridge {
       }
     }
 
+    this.flames = this.fires.filter(f => !f.out).map(f => f.rect);
+    for (const thing of this.things.values()) if (thing.burning && thing.box) this.flames.push(thing.box);
+
     // ---- what is resting on the hero's head
     this.burden = 0;
     if (!hero.dead) {
@@ -405,7 +477,49 @@ export class PhysicsBridge {
       if (x < p.l || x > p.r || r.b <= p.t || r.t >= p.b) continue;
       return { share: Math.max(0, Math.min(1, (Math.min(r.b, p.b) - Math.max(r.t, p.t)) / (r.b - r.t))), surface: p.t };
     }
-    return null;
+    return this.looseOn(r);
+  }
+
+  /** How the air is moving at a spot, in px/s (y down): the level's wind and any fan blowing there. */
+  air(x, y) {
+    if (!this.fans.length && !this.windy) return STILL_AIR;
+    const a = this.engine.air(mx(x), my(y));
+    return { x: px(a.x), y: -px(a.y) };
+  }
+
+  /** Is any part of a rectangle in a flame? */
+  inFlames(r) {
+    return this.flames.some(f => f.l < r.r && f.r > r.l && f.t < r.b && f.b > r.t);
+  }
+
+  /** Each drop of loose water, in pixels: calls back with (x, y, vx, vy). */
+  eachDrop(fn) {
+    const d = this.loose;
+    for (let i = 0; i < d.count; i++) fn(px(d.x[i]), py(d.y[i]), px(d.vx[i]), -px(d.vy[i]));
+  }
+
+  /**
+   * Loose water round an upright box: null unless there are a few drops in it; else how much of its
+   * height is under the highest of the water beside and in it, and where that is.
+   */
+  looseOn(r) {
+    const d = this.loose;
+    if (!d.count) return null;
+    const l = mx(r.l - 6), rr = mx(r.r + 6), lo = my(r.b), hi = my(r.t);
+    let inside = 0, surface = -Infinity;
+    for (let i = 0; i < d.count; i++) {
+      const x = d.x[i], y = d.y[i];
+      if (x < l || x > rr || y < lo) continue;
+      // Water over its head counts towards the surface only where it joins on: within a metre above.
+      if (y <= hi) inside++;
+      if (y <= hi + 1 && y > surface) surface = y;
+    }
+    if (inside < FEW_DROPS) return null;
+    // Spray is not water to swim in: there has to be enough of it to fill a fair part of what is under the surface.
+    const top = Math.max(r.t, py(surface) - 3);
+    const depth = r.b - top, room = depth * (r.r - r.l + 12);
+    if (inside * DROP_PX2 < room * 0.35) return null;
+    return { share: Math.max(0, Math.min(1, depth / (r.b - r.t))), surface: top };
   }
 
   /** Is the middle of a thing under the surface of a pool? */

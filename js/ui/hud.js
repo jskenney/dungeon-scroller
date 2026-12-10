@@ -1,6 +1,7 @@
 // Heads-up display for the play screen: health, mana, lives, score and the
 // hero's abilities with their keys. Plain HTML over the canvas.
 
+import { BREATH } from '../sim/hero.js';
 import { h, keyName } from './dom.js';
 import { describeAbility } from './card.js';
 
@@ -18,6 +19,8 @@ export class Hud {
       return { el, fill, value };
     };
     this.hp = bar('hp', 'HP'); this.mp = bar('mp', 'MP');
+    // Breath: shown only while it is not full (under water, and for a moment after).
+    this.air = bar('air', 'Air'); this.air.el.hidden = true;
     this.lives = h('span'); this.score = h('span'); this.keys = h('span'); this.gold = h('span'); this.boost = h('span', { class: 'boost' });
     this.slots = [];
     const slot = (action, name, cost, title) => {
@@ -37,7 +40,7 @@ export class Hud {
     this.el = h('div', { class: 'hud' }, this.bossBar,
       h('div', { class: 'hud-status' },
         h('div', { class: 'hud-name' }, hero.name),
-        this.hp.el, this.mp.el,
+        this.hp.el, this.mp.el, this.air.el,
         h('div', { class: 'hud-line' }, h('span', {}, 'Lives ', this.lives), h('span', {}, 'Score ', this.score),
           h('span', {}, 'Gold ', this.gold), h('span', {}, 'Keys ', this.keys), this.boost)),
       h('div', { class: 'hud-abilities' }, abilities));
@@ -66,6 +69,9 @@ export class Hud {
 
   /** @param {{hp:number, mp:number, lives:number, score:number}} s */
   update(s) {
+    const breath = s.breath ?? BREATH, short = breath < BREATH - 0.05;
+    if (short !== !this.air.el.hidden) this.air.el.hidden = !short;
+    if (short) { this.air.fill.style.width = `${(breath / BREATH) * 100}%`; this.air.value.textContent = breath <= 0 ? 'Drowning' : `${Math.ceil(breath)} s`; }
     const g = this.hero.gameplay;
     const hp = Math.ceil(s.hp), mp = Math.floor(s.mp), maxHp = s.maxHp ?? g.stats.hp, maxMp = s.maxMp ?? g.stats.mp;
     if (hp !== this.last.hp || maxHp !== this.last.maxHp) {

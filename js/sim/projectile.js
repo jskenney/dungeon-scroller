@@ -23,6 +23,9 @@ export class Projectile {
   update(world, dt) {
     this.prev = { x: this.x, y: this.y };
     this.vy += this.gravity * dt;
+    // Wind and fans bend a shot's path a little.
+    const air = world.physics?.air(this.x, this.y);
+    if (air && (air.x || air.y)) { this.vx += (air.x - this.vx) * 0.4 * dt; this.vy += (air.y - this.vy) * 0.4 * dt; }
     const dx = this.vx * dt, dy = this.vy * dt;
     this.x += dx; this.y += dy;
     this.left -= Math.hypot(dx, dy);

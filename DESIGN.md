@@ -567,6 +567,10 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 ```
 
 - `physics` may be `{}`. `pools` are rectangles of still water in tiles; `inset` lowers the surface by that many pixels.
+- `wind` is a steady wind across the whole level, from -5 to 5: each unit is 1.5 m/s (72 px/s) to the right.
+- `fans` are `{ col, row, dir }` with `dir` one of `right`, `left`, `up`, `down`: a grate against the back of its tile that blows for 7 m (336 px), 10 m/s at the grate falling to nothing at the end, in a stream as wide as the tile.
+- `fires` are rectangles in tiles (`cols` and `rows` default to 1; `inset` lowers the top) that burn for ever unless loose water puts them out.
+- `water` are rectangles in tiles filled with loose water when the level starts. A level holds 900 drops, about 11 m², which is under three whole tiles: ask for more and the rest is left out.
 - An object placed with `"physical": true` is moved by the engine. Its shape is its `box` from `data/objects.json`; what it is made of comes from the level's `material`, else the catalog's `physics.material`, else wood. The materials are the engine's: wood, stone, steel, rubber, foam, ice, cardboard, glass. Weight, grip, bounce and whether it floats all follow from that.
 - Such an object keeps its other behaviour. A physical crate can still be broken for its loot.
 
@@ -607,7 +611,22 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 - **Standing on something that floats** is standing: the water does not lift the hero off a crate it is on, so the crate still sinks under its weight.
 - **Entering fast** (over 200 px/s) makes a `splash` event.
 - **Pose:** the `fly` frames when swimming along, a `jump` frame when treading water. There is no swimming art.
-- **No drowning.** A hero can stay under for ever. Flying heroes ignore water.
+- **Breath.** A hero right under water has 8 seconds of breath, shown as an Air bar on the HUD while it is not full. It comes back in 2 seconds in air. With none left the hero loses 4 health a second, with no knock or stagger, so it can still swim up; left there it dies. Flying heroes ignore water.
+
+**Wind and fans.** The bridge asks the engine how the air is moving at a spot (`air`), which is the level's wind plus any fan blowing there.
+
+- **Things** are blown by the engine itself, light ones most.
+- **The hero** is carried sideways at 0.2 of the air's speed on the ground and 0.5 in the air, and not at all when swimming. A draught up or down only ever hurries the hero the way it blows. Because a hero's gravity is five times the real thing, the draught is made as much stronger (12 per second): a fan blowing up lifts a hero off the floor and holds it about two tiles above the grate until it steps out of the stream.
+- **Enemies** are carried sideways the same way. **Shots** are bent a little (0.4 per second towards the air's speed).
+
+**Fire.** `flames` is every place alight: the level's fires that are not out, and things that have caught.
+
+- **Catching.** The engine's rule: a thing that burns (wood, cardboard, foam, rubber) catches after 1.5 s hot enough, which for wood means within about 13 px of a flame. Stone, steel and ice do not burn. Wet things do not catch.
+- **Burning.** A burning thing is itself a flame, lights its neighbours, shrinks, and in the end is gone, with its object. Its sprite is darkened and shrinks with it.
+- **Hurting.** The hero or an enemy overlapping a flame loses 6 health every half second (`scorch` event), with no knock.
+- **Putting out.** Loose water on a level's fire puts it out for good (`douse` event).
+
+**Loose water.** The engine's drops. They pour, find their own level, float and push things, and put out fire, all inside the engine. For the hero and enemies, `waterOn` falls back to the drops when no pool is there: it finds the surface from the drops beside and in the box, and asks that there be enough of them to be water and not spray. From there swimming, wading and breath are the same as in a pool.
 
 **Order within a step:** the hero moves by our rules (with the push limit applied) → things that are breaking are taken out of the engine → the mirror is steered and the hero's weight applied → the engine steps → every thing's place and tilt are read back, its platform moved, and the hero carried.
 
@@ -617,15 +636,17 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 
 **Not yet.**
 
-- The hero cannot drown, has no swimming art, and flies through water as through air. Abilities work under water as they do on land.
+- The hero has no swimming art, and flies through water as through air. Abilities work under water as they do on land.
 - A swimmer cannot push a floating thing that is against a bank; it has to leap over it.
-- The hero cannot drown.
 - An enemy shoving a thing cannot be seen to lean: it uses its walking frames.
 - Enemies are not pinned or squashed by a thing at rest on them, only hurt by one that lands fast.
 - Only boxes. A barrel is a box the size of its art, so it does not roll.
-- Only still water. The engine also has loose water, fire, wind, magnets, ropes, springs, gears and switches; none is wired in.
+- Not wired in from the engine: taps, magnets, ropes, springs, gears, switches and signals, heaters, ice that melts, smoke and fog.
+- Heroes' own abilities do not use the elements yet: a water bolt does not put out fire, a fire bolt does not light a crate, a wind spell is not wind.
+- Loose water is small (900 drops for the whole level) and cannot be added while playing. Enemies in it behave as in a pool. It is not saved: a loaded game starts it again where the level put it.
+- Fans always blow; nothing switches one off.
 - The engine simulates every thing in the level all the time. Long levels will need far-off things put to sleep.
-- Water is drawn as a plain blue sheet, not in the engine's own style.
+- Pools, loose water, flames and fans are drawn as plain shapes, not art, and not in the engine's own style. Loose water is redrawn drop by drop every frame; its cost has not been measured.
 - No art for wet, broken or half-sunk things beyond tilting the sprite.
 
 ---
@@ -1123,7 +1144,7 @@ Built as described in §7.1.
 
 | File | What it does |
 |---|---|
-| `vendor/physics-workshop.mjs` | The engine, as one file (319 kB). |
+| `vendor/physics-workshop.mjs` | The engine, as one file (319 kB). Rebuilt for the sixth step: it now reports the air's movement and the size of a drop. |
 | `js/sim/physicsBridge.js` | Tiles to fixed bodies; objects to moving bodies; the hero's mirror, push limit and weight; tops offered back as platforms; pools. |
 | `js/sim/world.js` | Makes a bridge for a level that asks for one; hands over objects placed `physical`; steps it after the hero; keeps things' places in saved games. |
 | `js/sim/hero.js` | Asks the bridge how fast it may go when shoving, and how deep in water it is; wades, floats, swims, dives and leaps out (second step). |
@@ -1140,6 +1161,8 @@ Tested in `tests.html` (15 tests): a level without `physics` is untouched; tiles
 **Fourth step, the limits of the third** (10 more tests): a crate falling on the hero hurts it once; one it is shoving, standing on, or has just pushed over an edge does not; a crate knocked into the hero's side moves the hero; stone hurts more than wood, steel more than stone and never over 80; a crate flying away from an enemy does not hurt it; a chasing enemy hops over a crate; an enemy's swing breaks a crate; an enemy on a floating crate weighs it down; an enemy in deep water sinks and walks the bottom at 0.6 speed. Played: "The weighing room" and an ordinary level run with no errors; none of these was picked out by eye in play.
 
 **Fifth step, the limits of the fourth** (5 more tests): a chasing enemy shoves a wooden block too tall to hop, a 30-health one cannot shift a stone block and a 300-health one can; nobody shoves a block against a wall; a floater swims at the surface, a walker sits on the bottom unhurt, a drowner is unhurt for its breath and then dies; a stone block on the hero's head pins and hurts it while a foam one does neither; a pinned hero walks out. Played for errors only.
+
+**Sixth step, wind, fire, loose water and drowning** (10 more tests): still air where there is no wind; wind blows a foam crate, carries a jumping hero and bends a shot; a fan blows only in front of itself, and one blowing up lifts and holds the hero and lets go when it steps out; fire burns a hero and an enemy in it and not one clear of it; a wooden crate against a fire catches, is a flame, and burns away, and a stone one does not; loose water pours into a pit, spreads flat and keeps its count; it puts a fire out; a hero swims in a pit of it and a crate floats on it; breath lasts 8 s, then 4 health a second with no stagger, and comes back in air; a hero left under drowns. New level `levels/elements-room.json`, "The elements room". Played: the fan lifted the hero; the flames were on screen; the hero went into the pit of loose water with a crate floating on it, and held under it the Air bar read "Drowning" and health fell by 4 at a time. Being burnt, a crate catching, and the second fan were not seen in play.
 
 Also played in the real game with the Water Mage: up the stairs, both crates shoved off the ledge, on into the pit, where they float.
 

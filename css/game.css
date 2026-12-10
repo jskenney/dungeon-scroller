@@ -109,6 +109,8 @@ table.keys tr + tr { border-top: 1px solid #ffffff10; }
 .bar .fill { position: absolute; inset: 0 auto 0 0; width: 100%; transition: width .12s; }
 .bar.hp .fill { background: linear-gradient(#e8625c, var(--hp)); }
 .bar.mp .fill { background: linear-gradient(#69a2ee, var(--mp)); }
+.bar.air .fill { background: linear-gradient(#bfe6f5, #6fb9d6); }
+.bar.air[hidden] { display: none; }
 .bar .label, .bar .value { position: absolute; top: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .bar .label { left: 7px; }
 .bar .value { right: 7px; }

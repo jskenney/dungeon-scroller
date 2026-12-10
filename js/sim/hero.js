@@ -25,7 +25,12 @@ const SWIM_SPEED = 0.6;        // swimming speed, as a share of walking speed
 const SWIM_STROKE = 250;       // px/s upwards from one stroke under water
 const SINK_SPEED = 170;        // px/s, the fastest a hero sinks, or dives
 const WATER_DRAG = 3.5;        // per second: how quickly water takes the speed off a rise or a fall
-const LEAP_SHARE = 0.85;       // a jump from the surface is this share of a jump from the ground
+const LEAP_SHARE = 0.85;
+/** How long a hero can stay right under water before it starts to drown (s), and how fast breath comes back in air. */
+export const BREATH = 8;
+const BREATH_BACK = 4;
+/** How much of the wind's speed a hero is carried at, on the ground and in the air, and how strongly an up- or down-draught takes hold of one in the air (per second). */
+const WIND_GROUND = 0.2, WIND_AIR = 0.5, DRAUGHT = 12;       // a jump from the surface is this share of a jump from the ground
 
 const NOTHING = Object.freeze({ dir: 0, vertical: 0, run: false, jumpHeld: false, jumpPressed: false, down: false,
   attack1: false, attack2: false, attack3: false, teleport: false, fly: false, interact: false });
@@ -92,6 +97,16 @@ export class Hero extends Actor {
    * Be hit. direction is -1 or 1, the way the blow pushes.
    * @returns {number} damage actually dealt (0 while invulnerable)
    */
+  /** Lose health without being knocked or stopped: drowning. Returns what was lost. */
+  drain(amount) {
+    if (this.dead) return 0;
+    const dealt = Math.min(this.hp, amount);
+    this.hp -= dealt;
+    this.sinceHurt = 0;
+    if (this.hp <= 0) { this.dead = true; this.deadTime = 0; this.action = { slot: 'death', t: 0, frame: -1 }; }
+    return dealt;
+  }
+
   takeHit(amount, direction, effect = {}, knockback = 220, lift = 260) {
     const dealt = this.loseHealth(amount / this.boost('toughness'));
     if (!dealt) return 0;
@@ -322,6 +337,8 @@ export class Hero extends Actor {
       this.swimming = this.inWater >= SWIM_DEPTH && !this.dead;
       if (wasIn === 0 && this.inWater > 0 && b.vy > 200) this.events.push({ type: 'splash', x: b.x, y: water.surface });
       if (this.swimming) this.running = false;
+      // Breath: it runs down while the hero is right under, and comes back quickly in air. The world takes health when it is gone.
+      this.breath = this.inWater >= 0.98 && !this.dead ? Math.max(0, (this.breath ?? BREATH) - dt) : Math.min(BREATH, (this.breath ?? BREATH) + BREATH_BACK * dt);
       // Something heavy on its head: it can only shuffle, and cannot jump.
       this.pinned = (world.physics?.burden ?? 0) >= PIN_WEIGHT;
       if (this.pinned) { this.running = false; this.jumpBuffer = 0; }
@@ -332,7 +349,10 @@ export class Hero extends Actor {
 
       const speed = (this.crouching ? move.crawlSpeed : this.running ? move.runSpeed : move.walkSpeed) * this.speedFactor * this.boost('moveSpeed')
         * (this.leaping ? 1 : this.swimming ? SWIM_SPEED : this.inWater > 0.2 ? WADE_SPEED : 1) * (this.pinned ? 0.5 : 1);
-      const target = rooted ? 0 : intents.dir * speed;
+      // Wind and fans carry the hero along, more in the air than on the ground, and not at all under water.
+      const air = this.swimming ? null : world.physics?.air(b.x, b.y - b.h / 2) ?? null;
+      const drift = air ? air.x * (b.grounded ? WIND_GROUND : WIND_AIR) : 0;
+      const target = (rooted ? 0 : intents.dir * speed) + drift;
       // Reeling from a hit: the knock-back carries for a moment before control returns.
       const reeling = this.action?.slot === 'hit' && this.action.t < 180;
       const accel = GROUND_ACCEL * (reeling ? 0.15 : b.grounded ? 1 : move.airControl) * dt;
@@ -376,8 +396,18 @@ export class Hero extends Actor {
         if (b.vy < 0) b.grounded = false;
       } else {
         if (b.vy >= 0 || b.grounded) this.leaping = false;
+        // A fan blowing up or down takes hold of a hero in the air.
+        // (It only ever hurries the hero the way it blows: it never holds back one already going faster.)
+        // A hero's gravity is five times the real thing, so the draught is made as much stronger: a fan blowing
+        // up lifts a hero off the floor and holds it about two tiles above itself, until it steps out of the stream.
+        if (air?.y && (air.y - b.vy) * air.y > 0) {
+          const pull = (air.y - b.vy) * DRAUGHT;
+          // (Off the floor with a start, or the floor would hold on to the feet.)
+          if (b.grounded && -pull > this.gravity) { b.vy = Math.min(b.vy, -180); b.grounded = false; this.coyote = 0; }
+          if (!b.grounded) b.vy += pull * dt;
+        }
         // Releasing jump early cuts the rise short.
-        if (b.vy < 0 && !intents.jumpHeld) b.vy += this.gravity * 1.5 * dt;
+        if (b.vy < 0 && !intents.jumpHeld && !(air?.y < 0)) b.vy += this.gravity * 1.5 * dt;        // (not when it is a fan that is lifting it)
         b.vy = Math.min(this.maxFall, b.vy + this.gravity * dt);
       }
     }

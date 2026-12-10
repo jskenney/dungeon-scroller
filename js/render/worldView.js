@@ -76,6 +76,9 @@ export class WorldView {
       view.show(object.pose.slot, object.pose.frame, object.x, object.y, 1);
       // Things the physics moves can be tipped over; everything else stands upright.
       view.sprite.rotation = object.angle ?? 0;
+      // Burning: charred, and smaller as it burns away.
+      view.sprite.tint = object.burning ? 0x7a5a4a : 0xffffff;
+      if (object.shrink && object.shrink < 1) view.sprite.scale.set(view.sprite.scale.x * object.shrink, view.sprite.scale.y * object.shrink);
     }
     for (const [object, view] of this.objectViews) {
       if (world.objects.includes(object)) continue;
@@ -117,6 +120,7 @@ export class WorldView {
       }
       this.wasWet = pools.length > 0;
     }
+    this.drawElements(world.physics);
 
     // ---- enemies
     const bars = this.bars.clear();
@@ -310,6 +314,56 @@ export class WorldView {
       }
     }
     return { x: lerp(hero.prev.x, hb.x, a), y: hy };
+  }
+
+  /**
+   * Loose water, fire, fans and wind of a level with physics. Plain shapes: there is no art for these.
+   */
+  drawElements(physics) {
+    if (!this.elements) {
+      if (!physics) return;
+      this.elements = new Graphics();
+      this.stage.world.addChildAt(this.elements, this.stage.world.getChildIndex(this.effects));
+    }
+    const g = this.elements.clear();
+    if (!physics) return;
+    const t = this.time;
+    // Fans: a grate, with streaks of air running out from it for as far as it blows.
+    for (const f of physics.fans) {
+      const r = f.rect, across = f.dir === 'left' || f.dir === 'right';
+      g.rect(r.l, r.t, r.r - r.l, r.b - r.t).fill({ color: 0x4a5560 }).stroke({ color: 0x1c2228, width: 2 });
+      for (let i = 1; i < 6; i++) {
+        if (across) g.moveTo(r.l + 3, r.t + (r.b - r.t) * i / 6).lineTo(r.r - 3, r.t + (r.b - r.t) * i / 6);
+        else g.moveTo(r.l + (r.r - r.l) * i / 6, r.t + 3).lineTo(r.l + (r.r - r.l) * i / 6, r.b - 3);
+      }
+      g.stroke({ color: 0x9aa7b3, width: 2 });
+      const sx = f.dir === 'right' ? 1 : f.dir === 'left' ? -1 : 0, sy = f.dir === 'down' ? 1 : f.dir === 'up' ? -1 : 0;
+      const x0 = sx > 0 ? r.r : sx < 0 ? r.l : (r.l + r.r) / 2, y0 = sy > 0 ? r.b : sy < 0 ? r.t : (r.t + r.b) / 2;
+      for (let i = 0; i < 7; i++) {
+        const along = ((t * 220 + i * 53) % 336), side = ((i * 37) % 80) - 40, len = 26 * (1 - along / 336) + 6;
+        const x = x0 + sx * along + (sx ? 0 : side), y = y0 + sy * along + (sy ? 0 : side);
+        g.moveTo(x, y).lineTo(x + sx * len, y + sy * len).stroke({ color: 0xdfe9f2, alpha: 0.35 * (1 - along / 336), width: 2 });
+      }
+    }
+    // Fire: tongues of flame that flicker, over each place alight.
+    for (const r of physics.flames) {
+      const n = Math.max(3, Math.round((r.r - r.l) / 14));
+      for (let i = 0; i < n; i++) {
+        const x = r.l + (r.r - r.l) * (i + 0.5) / n, flick = Math.sin(t * 11 + i * 2.3) * 0.5 + Math.sin(t * 17 + i) * 0.5;
+        const h = Math.min(70, (r.b - r.t) * 0.9 + 18) * (0.75 + 0.25 * flick), w = 9 + 3 * flick;
+        for (const [k, color, alpha] of [[1, 0xe2491f, 0.85], [0.66, 0xf59a23, 0.9], [0.36, 0xfde27a, 0.95]]) {
+          g.moveTo(x - w * k, r.b).quadraticCurveTo(x - w * k * 1.2, r.b - h * k * 0.5, x + flick * 3, r.b - h * k)
+            .quadraticCurveTo(x + w * k * 1.2, r.b - h * k * 0.5, x + w * k, r.b).fill({ color, alpha });
+        }
+      }
+    }
+    // Fires that water has put out: a dark, wet patch.
+    for (const f of physics.fires) if (f.out) g.rect(f.rect.l, f.rect.b - 6, f.rect.r - f.rect.l, 6).fill({ color: 0x15181c, alpha: 0.7 });
+    // Loose water: each drop a soft blob; together they read as water.
+    physics.eachDrop((x, y, vx, vy) => {
+      const fast = Math.min(1, Math.hypot(vx, vy) / 320);
+      g.circle(x, y, 6).fill({ color: fast > 0.6 ? 0x9fd0f2 : 0x3f7fc0, alpha: 0.26 });     // faint, because drops overlap, and what is in the water should show through
+    });
   }
 
   /** A gate: the tileset's grate tile if it has one, otherwise drawn bars. A lock is marked in gold. */

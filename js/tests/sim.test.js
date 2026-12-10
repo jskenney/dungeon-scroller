@@ -2091,3 +2091,149 @@ tests.push(
     assert(!hero.pinned && world.physics.burden === 0 && hero.body.x > 8 * TILE + 40, `the hero did not get out (x ${hero.body.x.toFixed(0)}, burden ${world.physics.burden.toFixed(2)})`);
   }],
 );
+
+// ------------------------------------------------------- wind, fire, loose water and drowning
+const TALL = ['S...............', '................', '................', '................', '................', '................', '################'];
+
+tests.push(
+  ['a level with no wind and no fans has still air', () => {
+    const world = scene(OPEN, []);
+    const a = world.physics.air(300, 200);
+    assert(a.x === 0 && a.y === 0, 'the air is moving in a level with no wind');
+  }],
+  ['wind blows a light thing along, carries a jumping hero, and bends a shot', () => {
+    const run = (wind) => {
+      const world = scene(TALL, [{ type: 'object', id: 'crate', col: 6, row: 5, physical: true, material: 'foam' }], { physics: { wind } }), hero = world.hero;
+      hero.placeAt(3 * TILE, 6 * TILE);
+      runWorld(world, {}, 30);
+      const crate = crateOf(world), from = crate.x;
+      const p = shot(world, 'enemy', 12 * TILE, 2 * TILE, 0, { vy: 0, gravity: 0, range: 5000 });
+      runWorld(world, i => ({ jumpPressed: i === 0, jumpHeld: true }), 40);
+      const jumped = hero.body.x - 3 * TILE;
+      runWorld(world, {}, 200);
+      return { crate: crate.x - from, jumped, shot: p.x - 12 * TILE, air: world.physics.air(500, 100).x };
+    };
+    const still = run(0), windy = run(4);
+    assert(near(windy.air, 4 * 1.5 * PX_PER_M, 1), `expected the air at 288 px/s, got ${windy.air.toFixed(0)}`);
+    assert(Math.abs(still.crate) < 2 && windy.crate > 40, `expected the foam crate blown along, got ${windy.crate.toFixed(0)} px (${still.crate.toFixed(0)} in still air)`);
+    assert(Math.abs(still.jumped) < 1 && windy.jumped > 15, `expected the jumping hero carried along, got ${windy.jumped.toFixed(0)} px`);
+    assert(still.shot === 0 && windy.shot > 20, `expected the shot bent downwind, got ${windy.shot.toFixed(0)} px`);
+  }],
+  ['a fan blows in front of itself only, and an up-draught makes a jump higher', () => {
+    const fans = [{ col: 2, row: 5, dir: 'right' }, { col: 10, row: 5, dir: 'up' }];
+    const world = scene(TALL, [], { physics: { fans } }), ph = world.physics;
+    runWorld(world, {}, 5);
+    const front = ph.air(3.5 * TILE, 5.5 * TILE), behind = ph.air(1.5 * TILE, 5.5 * TILE), beside = ph.air(3.5 * TILE, 2 * TILE), over = ph.air(10.5 * TILE, 4 * TILE);
+    assert(front.x > 200 && Math.abs(front.y) < 1, `expected a strong draught in front of the fan, got ${front.x.toFixed(0)}`);
+    assert(behind.x === 0 && beside.x === 0, 'the fan blows behind or beside itself');
+    assert(over.y < -200 && Math.abs(over.x) < 1, `expected the up-draught to go up, got ${over.y.toFixed(0)}`);
+    // Standing over the fan is enough: it lifts the hero and holds it there.
+    const w = scene(TALL, [], { physics: { fans } }), hero = w.hero;
+    hero.placeAt(10.5 * TILE, 6 * TILE);
+    let top = 6 * TILE;
+    runWorld(w, {}, 300, () => { top = Math.min(top, hero.body.y); });
+    const held = 6 * TILE - hero.body.y;
+    assert(!hero.body.grounded && held > 120 && held < 260, `expected the hero held about two tiles up, got ${held.toFixed(0)} px`);
+    assert(6 * TILE - top < 330, `the fan threw the hero ${(6 * TILE - top).toFixed(0)} px up`);
+    assert(Math.abs(hero.body.vy) < 60, `the hero is still bouncing in the draught (vy ${hero.body.vy.toFixed(0)})`);
+    runWorld(w, { dir: -1 }, 120);
+    assert(hero.body.grounded && hero.body.x < 10 * TILE, 'the hero did not come down after stepping out of the draught');
+  }],
+  ['fire burns a hero and an enemy standing in it, and not one standing clear', () => {
+    const world = scene(OPEN, [{ type: 'enemy', id: 'dummy', col: 8, row: 3 }, { type: 'enemy', id: 'dummy', col: 12, row: 3 }],
+      { physics: { fires: [{ col: 3, row: 3 }, { col: 8, row: 3 }] }, enemy: fakeEnemy({}, STILL) }), hero = world.hero;
+    hero.placeAt(3.5 * TILE, 4 * TILE);
+    const hp = hero.hp;
+    const scorched = count(world, 'scorch', 120);
+    assert(hero.hp < hp, 'the hero in the fire was not burnt');
+    assert(world.enemies[0].hp < 30 && world.enemies[1].hp === 30, `expected only the enemy in the fire burnt, got ${world.enemies[0].hp} and ${world.enemies[1].hp}`);
+    assert(scorched >= 2, `expected scorch events, got ${scorched}`);
+    hero.placeAt(1 * TILE, 4 * TILE); hero.invulnerable = 0;
+    const clear = hero.hp;
+    runWorld(world, {}, 120);
+    assert(hero.hp === clear, 'the hero was burnt standing clear of the fire');
+  }],
+  ['a wooden crate beside a fire catches, burns whoever touches it, and burns away; a stone one does not', () => {
+    const burn = (material) => {
+      const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 4, row: 3, physical: true, material }], { physics: { fires: [{ col: 3, row: 3 }] } });
+      world.hero.placeAt(12 * TILE, 4 * TILE);
+      const crate = crateOf(world);
+      // Close enough to catch: a flame's heat falls off quickly, and wood needs to be within about 13 px.
+      runWorld(world, {}, 20);
+      world.physics.place(crate, { x: 4 * TILE + 14 + 5, y: 4 * TILE - 15, angle: 0 }, material);
+      let caught = -1, gone = -1, flamesAtCrate = false;
+      runWorld(world, {}, 60 * 150, (w, i) => {
+        if (caught < 0 && crate.burning) caught = i;
+        if (crate.burning && w.physics.flames.length > 1) flamesAtCrate = true;
+        if (gone < 0 && crate.gone) gone = i;
+        w.events.length = 0;
+      });
+      return { caught, gone, flamesAtCrate, left: world.physics.things.size };
+    };
+    const wood = burn('wood');
+    assert(wood.caught > 0, 'the wooden crate never caught');
+    assert(wood.flamesAtCrate, 'a burning crate is not a flame');
+    assert(wood.gone > wood.caught && wood.left === 0, `the wooden crate did not burn away (caught at tick ${wood.caught}, gone ${wood.gone})`);
+    const stone = burn('stone');
+    assert(stone.caught < 0 && stone.gone < 0, 'a stone crate caught fire');
+  }],
+  ['loose water pours down, settles in a pit, and keeps its amount', () => {
+    const map = ['S.........', '..........', '..........', '##......##', '##......##', '##########'];
+    const world = scene(map, [], { physics: { water: [{ col: 4, row: 0, cols: 2, rows: 2 }] } }), ph = world.physics;
+    world.hero.placeAt(0.5 * TILE, 3 * TILE);
+    const n = ph.loose.count;
+    assert(n > 200, `expected a few hundred drops, got ${n}`);
+    runWorld(world, {}, 600);
+    let inPit = 0, lowest = 0, highest = Infinity;
+    ph.eachDrop((x, y) => { if (x > 2 * TILE && x < 8 * TILE && y > 3 * TILE && y < 5 * TILE + 2) inPit++; lowest = Math.max(lowest, y); highest = Math.min(highest, y); });
+    assert(ph.loose.count === n, `drops were lost or made: ${n} → ${ph.loose.count}`);
+    assert(inPit > n * 0.95, `expected the water in the pit, got ${inPit} of ${n}`);
+    assert(highest > 3 * TILE + 20, `the water did not spread out flat (highest drop at ${highest.toFixed(0)})`);
+  }],
+  ['loose water puts a fire out', () => {
+    const map = ['S.........', '..........', '..........', '##......##', '##......##', '##########'];
+    const world = scene(map, [], { physics: { water: [{ col: 4, row: 0, cols: 2, rows: 2 }], fires: [{ col: 4, row: 4, cols: 2 }] } }), ph = world.physics;
+    world.hero.placeAt(0.5 * TILE, 3 * TILE);
+    assert(ph.flames.length === 1, 'the fire is not alight at the start');
+    const doused = count(world, 'douse', 400);
+    assert(doused === 1 && ph.fires[0].out && ph.flames.length === 0, `the water did not put the fire out (${doused} douse events)`);
+  }],
+  ['a hero in deep loose water swims in it, and a wooden crate floats on it', () => {
+    // A narrow pit: a level holds about 11 m² of loose water, which is under three tiles of it.
+    const map = ['S.....', '......', '......', '##..##', '##..##', '##..##', '######'];
+    const world = scene(map, [{ type: 'object', id: 'crate', col: 3, row: 0, physical: true }], { physics: { water: [{ col: 2, row: 3, cols: 2, rows: 3 }] } }), hero = world.hero;
+    hero.placeAt(0.5 * TILE, 3 * TILE);
+    runWorld(world, {}, 500, () => hero.placeAt(0.5 * TILE, 3 * TILE));
+    let top = Infinity;
+    world.physics.eachDrop((x, y) => { if (x > 2 * TILE && x < 4 * TILE) top = Math.min(top, y); });
+    const crate = crateOf(world);
+    assert(top < 5 * TILE - 20, `the test is wrong: the water is too shallow (surface at ${top.toFixed(0)})`);
+    assert(crate.y < 6 * TILE - 20 && Math.abs(crate.rect().t + 15 - top) < 40, `the crate is not floating at the surface (crate ${crate.y.toFixed(0)}, surface ${top.toFixed(0)})`);
+    hero.placeAt(2.6 * TILE, top + 30);
+    let swam = 0;
+    runWorld(world, {}, 240, () => { if (hero.swimming) swam++; });
+    assert(swam > 200, `the hero was swimming for only ${swam} of 240 steps`);
+    assert(hero.body.y < 6 * TILE - 20 && !hero.body.grounded, `the hero sank to the bottom (y ${hero.body.y.toFixed(0)})`);
+  }],
+  ['a hero held under water runs out of breath, then loses health slowly, and gets its breath back in air', () => {
+    const world = scene(POOL3, [], { physics: { pools: [{ col: 2, row: 3, cols: 6, rows: 3 }] } }), hero = world.hero;
+    hero.placeAt(5 * TILE, 5 * TILE);
+    const hp = hero.hp;
+    runWorld(world, { down: true }, 7 * 60);
+    assert(hero.hp === hp && hero.breath > 0 && hero.breath < 2, `after 7 s under: hp ${hero.hp}, breath ${hero.breath.toFixed(1)}`);
+    const drowns = count(world, 'drown', 6 * 60, { down: true });
+    assert(hero.breath === 0 && drowns >= 4 && drowns <= 6, `expected about five losses in the next 6 s, got ${drowns}`);
+    assert(hp - hero.hp === drowns * 4, `expected 4 health a time, lost ${hp - hero.hp} in ${drowns}`);
+    assert(!hero.action, 'drowning stopped the hero as a hit does');
+    const low = hero.hp;
+    runWorld(world, {}, 5 * 60);
+    assert(hero.breath === 8 && hero.hp >= low - 8, `after 5 s at the surface: breath ${hero.breath.toFixed(1)}, hp ${low} → ${hero.hp}`);
+  }],
+  ['a hero left under water long enough drowns', () => {
+    const world = scene(POOL3, [], { physics: { pools: [{ col: 2, row: 3, cols: 6, rows: 3 }] } }), hero = world.hero;
+    hero.placeAt(5 * TILE, 5 * TILE);
+    let died = 0;
+    runWorld(world, { down: true }, 40 * 60, w => { died += w.events.filter(e => e.type === 'heroDied').length; w.events.length = 0; });
+    assert(died === 1, `expected the hero to drown once in 40 s, got ${died}`);
+  }],
+);

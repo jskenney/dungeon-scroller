@@ -17,6 +17,9 @@ export const NO_INTENTS = Object.freeze({
   attack1: false, attack2: false, attack3: false, teleport: false, fly: false, interact: false,
 });
 
+/** What drowning takes off the hero each second once its breath has gone, and what fire takes off anyone in it every half second. */
+const DROWN_LOSS = 4;
+const BURN = 6;
 const WAKE_DISTANCE = 1500;      // enemies farther than this from the hero stand still
 const RESPAWN_DELAY = 1.6;       // seconds the death pose shows before the hero returns
 
@@ -424,6 +427,19 @@ export class World {
     for (const enemy of this.enemies) {
       if (Math.abs(enemy.body.x - hero.body.x) > WAKE_DISTANCE && !enemy.dead && !enemy.boss) continue;
       enemy.update(this, dt);
+    }
+    if (this.physics) {
+      // Out of breath under water: health goes slowly, with no knock, so that the hero can still swim up.
+      if (!hero.dead && hero.breath <= 0 && this.tick % 60 === 0) {
+        const lost = hero.drain(DROWN_LOSS);
+        if (lost) this.events.push({ type: 'damage', team: 'hero', x: hero.body.x, y: hero.body.y - hero.body.h, amount: lost }, { type: 'drown', x: hero.body.x, y: hero.body.y - hero.body.h });
+        if (hero.dead) this.events.push({ type: 'heroDied' });
+      }
+      // Fire burns whoever is in it, twice a second: a fire in the level, or a thing that has caught.
+      if (this.physics.flames.length && this.tick % 30 === 0) {
+        if (!hero.dead && this.physics.inFlames(hero.bodyRect())) { this.hurtHero(BURN, { x: hero.body.x }, {}, 0, 0); this.events.push({ type: 'scorch', x: hero.body.x, y: hero.body.y }); }
+        for (const enemy of this.enemies) if (!enemy.dead && this.physics.inFlames(enemy.bodyRect())) { this.hurtEnemy(enemy, BURN, { x: enemy.body.x }); this.events.push({ type: 'scorch', x: enemy.body.x, y: enemy.body.y }); }
+      }
     }
     // Pinned under something heavy: it hurts, twice a second, by the weight.
     if (this.physics && !hero.dead && this.physics.burden >= PIN_WEIGHT && this.tick % 30 === 0) {

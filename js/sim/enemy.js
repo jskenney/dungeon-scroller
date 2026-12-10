@@ -251,7 +251,9 @@ export class Enemy extends Actor {
     const leaping = this.action?.leaping;
     if (!leaping) {
       const controlled = !this.dead && !this.action && this.stun <= 0;
-      const target = controlled ? wantX : 0;
+      // Wind and fans carry an enemy along as they do the hero.
+      const air = world.physics?.air(b.x, b.y - b.h / 2);
+      const target = (controlled ? wantX : 0) + (air ? air.x * (b.grounded && !this.hover ? 0.2 : 0.5) : 0);
       const accel = (b.grounded || this.hover ? 1400 : 300) * dt;
       b.vx += Math.max(-accel, Math.min(accel, target - b.vx));
     }

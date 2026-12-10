@@ -4967,7 +4967,7 @@ function po(e, t) {
 	return c.length >= 3 ? c : [];
 }
 // src/physics/fluid.ts
-var mo = .12, ho = mo * mo * .866, go = .05, _o = .3, vo = 3, yo = 2.97, bo = 220, xo = 420, So = .5, Co = 14, wo = .02, To = .7, Eo = 4, Do = .985, Oo = .96, ko = .35, Ao = .6, jo = 4096, Mo = 48, No = class {
+var mo = .12, ho = mo * mo * .866, go = .05, _o = 900, vo = .3, yo = 3, bo = 2.97, xo = 220, So = 420, Co = .5, wo = 14, To = .02, Eo = .7, Do = 4, Oo = .985, ko = .96, Ao = .35, jo = .6, Mo = 4096, No = 48, Po = class {
 	count = 0;
 	x = /* @__PURE__ */ new Float32Array(900);
 	y = /* @__PURE__ */ new Float32Array(900);
@@ -4975,12 +4975,12 @@ var mo = .12, ho = mo * mo * .866, go = .05, _o = .3, vo = 3, yo = 2.97, bo = 22
 	vy = /* @__PURE__ */ new Float32Array(900);
 	px = /* @__PURE__ */ new Float32Array(900);
 	py = /* @__PURE__ */ new Float32Array(900);
-	head = new Int32Array(jo).fill(-1);
+	head = new Int32Array(Mo).fill(-1);
 	used = /* @__PURE__ */ new Int32Array(900);
 	usedCount = 0;
 	next = /* @__PURE__ */ new Int32Array(900);
-	nearIndex = new Int32Array(Mo);
-	nearQ = new Float32Array(Mo);
+	nearIndex = new Int32Array(No);
+	nearQ = new Float32Array(No);
 	box = new _();
 	pushes = /* @__PURE__ */ new Map();
 	touched = /* @__PURE__ */ new Map();
@@ -5003,7 +5003,7 @@ var mo = .12, ho = mo * mo * .866, go = .05, _o = .3, vo = 3, yo = 2.97, bo = 22
 		return Math.hypot(this.vx[e], this.vy[e]);
 	}
 	cell(e, t) {
-		return (Math.floor(e / _o) * 73856093 ^ Math.floor(t / _o) * 19349663) & 4095;
+		return (Math.floor(e / vo) * 73856093 ^ Math.floor(t / vo) * 19349663) & 4095;
 	}
 	sort() {
 		let e = this.used;
@@ -5016,7 +5016,7 @@ var mo = .12, ho = mo * mo * .866, go = .05, _o = .3, vo = 3, yo = 2.97, bo = 22
 		this.usedCount = t;
 	}
 	near(e, t, n) {
-		let r = 0, i = Math.floor(e / _o), a = Math.floor(t / _o), o = Math.ceil(n / _o);
+		let r = 0, i = Math.floor(e / vo), a = Math.floor(t / vo), o = Math.ceil(n / vo);
 		for (let s = i - o; s <= i + o; s++) for (let i = a - o; i <= a + o; i++) for (let a = this.head[(s * 73856093 ^ i * 19349663) & 4095]; a >= 0; a = this.next[a]) Math.hypot(this.x[a] - e, this.y[a] - t) <= n && r++;
 		return r;
 	}
@@ -5029,18 +5029,18 @@ var mo = .12, ho = mo * mo * .866, go = .05, _o = .3, vo = 3, yo = 2.97, bo = 22
 		return a.length < i ? null : (a.sort((e, t) => e - t), a[Math.min(a.length - 1, Math.floor(a.length * .9))] + mo / 2);
 	}
 	neighbours(e) {
-		let t = this.x[e], n = this.y[e], r = Math.floor(t / _o), i = Math.floor(n / _o), a = 0;
+		let t = this.x[e], n = this.y[e], r = Math.floor(t / vo), i = Math.floor(n / vo), a = 0;
 		for (let o = r - 1; o <= r + 1; o++) for (let r = i - 1; r <= i + 1; r++) for (let i = this.head[(o * 73856093 ^ r * 19349663) & 4095]; i >= 0; i = this.next[i]) {
 			if (i === e) continue;
 			let r = this.x[i] - t, o = this.y[i] - n, s = r * r + o * o;
-			s >= _o * _o || a >= Mo || (this.nearIndex[a] = i, this.nearQ[a] = Math.sqrt(s) / _o, a++);
+			s >= vo * vo || a >= No || (this.nearIndex[a] = i, this.nearQ[a] = Math.sqrt(s) / vo, a++);
 		}
 		return a;
 	}
 	step(e, t, n, r, i, a) {
 		if (this.touched.clear(), this.count === 0) return;
-		let o = e / vo;
-		for (let e = 0; e < vo; e++) {
+		let o = e / yo;
+		for (let e = 0; e < yo; e++) {
 			this.sort();
 			for (let e = 0; e < this.count; e++) {
 				let t = n, a = r;
@@ -5055,7 +5055,7 @@ var mo = .12, ho = mo * mo * .866, go = .05, _o = .3, vo = 3, yo = 2.97, bo = 22
 				for (let t = 0; t < s; t++) {
 					let n = this.nearIndex[t];
 					if (n < e) continue;
-					let r = (1 - this.nearQ[t]) * So * o * .5, i = (this.vx[e] - this.vx[n]) * r, a = (this.vy[e] - this.vy[n]) * r;
+					let r = (1 - this.nearQ[t]) * Co * o * .5, i = (this.vx[e] - this.vx[n]) * r, a = (this.vy[e] - this.vy[n]) * r;
 					this.vx[e] -= i, this.vy[e] -= a, this.vx[n] += i, this.vy[n] += a;
 				}
 			}
@@ -5068,9 +5068,9 @@ var mo = .12, ho = mo * mo * .866, go = .05, _o = .3, vo = 3, yo = 2.97, bo = 22
 					let t = 1 - this.nearQ[e];
 					r += t * t, i += t * t * t;
 				}
-				let a = bo * (r - yo) * (r < yo ? To : 1), o = xo * i, s = 0, c = 0;
+				let a = xo * (r - bo) * (r < bo ? Eo : 1), o = So * i, s = 0, c = 0;
 				for (let r = 0; r < n; r++) {
-					let n = this.nearIndex[r], i = this.nearQ[r], l = 1 - i, u = i * _o;
+					let n = this.nearIndex[r], i = this.nearQ[r], l = 1 - i, u = i * vo;
 					if (u < 1e-6) continue;
 					let d = e * (a * l + o * l * l) / 2 / u, f = (this.x[n] - this.x[t]) * d, p = (this.y[n] - this.y[t]) * d;
 					this.x[n] += f, this.y[n] += p, s -= f, c -= p;
@@ -5080,7 +5080,7 @@ var mo = .12, ho = mo * mo * .866, go = .05, _o = .3, vo = 3, yo = 2.97, bo = 22
 			this.collide(t, o, a);
 			for (let e = 0; e < this.count; e++) {
 				let t = (this.x[e] - this.px[e]) / o, n = (this.y[e] - this.py[e]) / o, r = Math.hypot(t, n);
-				r > Co && (t *= Co / r, n *= Co / r), this.vx[e] = t, this.vy[e] = n;
+				r > wo && (t *= wo / r, n *= wo / r), this.vx[e] = t, this.vy[e] = n;
 			}
 		}
 		this.sort();
@@ -5098,7 +5098,7 @@ var mo = .12, ho = mo * mo * .866, go = .05, _o = .3, vo = 3, yo = 2.97, bo = 22
 			for (let e of r) {
 				if (!n(e)) continue;
 				let r = e.getBody(), i = r.getTransform(), s = i.q.c, c = i.q.s, l = this.x[o] - i.p.x, u = this.y[o] - i.p.y;
-				if (!Po(e, s * l + c * u, -c * l + s * u, a) || a.d >= .05) continue;
+				if (!Fo(e, s * l + c * u, -c * l + s * u, a) || a.d >= .05) continue;
 				let d = s * a.nx - c * a.ny, f = c * a.nx + s * a.ny, p = go - a.d, m = r.isDynamic() || r.isKinematic(), h = 0, g = 0;
 				if (m) {
 					let e = r.getLinearVelocity(), t = r.getAngularVelocity(), n = r.getWorldCenter();
@@ -5107,8 +5107,8 @@ var mo = .12, ho = mo * mo * .866, go = .05, _o = .3, vo = 3, yo = 2.97, bo = 22
 				let _ = -(((this.x[o] - this.px[o]) / t - h) * d + ((this.y[o] - this.py[o]) / t - g) * f);
 				this.x[o] += d * p, this.y[o] += f * p;
 				let v = this.x[o] - this.px[o] - h * t, y = this.y[o] - this.py[o] - g * t, b = v * -f + y * d;
-				if (this.x[o] -= -f * b * wo, this.y[o] -= d * b * wo, this.touched.set(r, (this.touched.get(r) ?? 0) + 1), !r.isDynamic() || _ <= Ao) continue;
-				let x = Math.min(_ - Ao, Eo) * this.mass, S = this.pushes.get(r);
+				if (this.x[o] -= -f * b * To, this.y[o] -= d * b * To, this.touched.set(r, (this.touched.get(r) ?? 0) + 1), !r.isDynamic() || _ <= jo) continue;
+				let x = Math.min(_ - jo, Do) * this.mass, S = this.pushes.get(r);
 				S || this.pushes.set(r, S = {
 					x: 0,
 					y: 0,
@@ -5124,14 +5124,14 @@ var mo = .12, ho = mo * mo * .866, go = .05, _o = .3, vo = 3, yo = 2.97, bo = 22
 			if (r <= 0) continue;
 			e.setAwake(!0);
 			let a = t.hits >= 3, o = t.x / r, s = t.y / r, c = Math.hypot(o, s);
-			c > ko && (o *= ko / c, s *= ko / c), e.setLinearVelocity({
-				x: (n.x + o) * (a ? Do : 1),
-				y: (n.y + s) * (a ? Do : 1)
-			}), i > 0 && e.setAngularVelocity((e.getAngularVelocity() + t.turn / i) * (a ? Oo : 1));
+			c > Ao && (o *= Ao / c, s *= Ao / c), e.setLinearVelocity({
+				x: (n.x + o) * (a ? Oo : 1),
+				y: (n.y + s) * (a ? Oo : 1)
+			}), i > 0 && e.setAngularVelocity((e.getAngularVelocity() + t.turn / i) * (a ? ko : 1));
 		}
 	}
 };
-function Po(e, t, n, r) {
+function Fo(e, t, n, r) {
 	let i = e.getShape(), a = i.getType();
 	if (a === "circle") {
 		let e = i, a = t - e.m_p.x, o = n - e.m_p.y, s = Math.hypot(a, o);
@@ -5159,34 +5159,34 @@ function Po(e, t, n, r) {
 	return !1;
 }
 // src/physics/melt.ts
-var Fo = .006, Io = .05, Lo = (e) => Math.max(0, e - 32) / 34, Ro = (e) => e >= 4 ? 0 : 150 * (1 - e / 4) ** 2, zo = .03, Bo = (e) => e.material === "ice" && !e.locked && !e.props?.role && !e.props?.cold && e.kind !== "decor";
-function Vo(e, t) {
+var Io = .006, Lo = .05, Ro = (e) => Math.max(0, e - 32) / 34, zo = (e) => e >= 4 ? 0 : 150 * (1 - e / 4) ** 2, Bo = .03, Vo = (e) => e.material === "ice" && !e.locked && !e.props?.role && !e.props?.cold && e.kind !== "decor";
+function Ho(e, t) {
 	if (t <= 0) return {
 		shapes: e.shapes,
 		...e.stroke ? { stroke: e.stroke } : {}
 	};
 	let n = Ya(e), r = [(n.minX + n.maxX) / 2, (n.minY + n.maxY) / 2], i = Math.min(n.maxX - n.minX, n.maxY - n.minY), a = 1 - 2 * t / Math.max(i, 1e-6), o = (e) => [r[0] + (e[0] - r[0]) * a, r[1] + (e[1] - r[1]) * a], s = [];
 	for (let n of e.shapes) if (n.type === "circle") {
-		if (n.r - t < zo) return null;
+		if (n.r - t < Bo) return null;
 		s.push({
 			...n,
 			r: n.r - t
 		});
 	} else if (n.type === "box") {
-		if (n.hw - t < zo / 2 || n.hh - t < zo / 2) return null;
+		if (n.hw - t < Bo / 2 || n.hh - t < Bo / 2) return null;
 		s.push({
 			...n,
 			hw: n.hw - t,
 			hh: n.hh - t
 		});
 	} else if (n.type === "polyline") {
-		if (n.thickness - 2 * t < zo) return null;
+		if (n.thickness - 2 * t < Bo) return null;
 		s.push({
 			...n,
 			thickness: n.thickness - 2 * t
 		});
 	} else {
-		if (a * i < zo) return null;
+		if (a * i < Bo) return null;
 		s.push({
 			...n,
 			points: n.points.map(o)
@@ -5200,17 +5200,17 @@ function Vo(e, t) {
 			points: c.points.map(o)
 		} : {
 			...c,
-			width: Math.max(zo, c.width - 2 * t)
+			width: Math.max(Bo, c.width - 2 * t)
 		}
 	} : { shapes: s };
 }
-var Ho = 1.6, Uo = (e) => e >= 1.6 ? 0 : 150 * (1 - e / Ho) ** 2, Wo = (e, t) => t !== void 0 && !e.locked && !e.props?.role && e.kind !== "decor", Go = ([e, t], n) => [e * Math.cos(n) - t * Math.sin(n), e * Math.sin(n) + t * Math.cos(n)];
-function Ko(e) {
+var Uo = 1.6, Wo = (e) => e >= 1.6 ? 0 : 150 * (1 - e / Uo) ** 2, Go = (e, t) => t !== void 0 && !e.locked && !e.props?.role && e.kind !== "decor", Ko = ([e, t], n) => [e * Math.cos(n) - t * Math.sin(n), e * Math.sin(n) + t * Math.cos(n)];
+function qo(e) {
 	switch (e.type) {
 		case "box": {
 			let t = e.c?.[0] ?? 0, n = e.c?.[1] ?? 0, r = e.angle ?? 0, i = e.hw > .08 ? [-.5, .5] : [0], a = e.hh > .08 ? [-.5, .5] : [0], o = [];
 			for (let s of i) for (let c of a) {
-				let [l, u] = Go([s * e.hw, c * e.hh], r);
+				let [l, u] = Ko([s * e.hw, c * e.hh], r);
 				o.push({
 					type: "box",
 					hw: i.length > 1 ? e.hw / 2 : e.hw,
@@ -5275,8 +5275,8 @@ function Ko(e) {
 		}
 	}
 }
-function qo(e) {
-	let t = e.shapes.length > 1 ? e.shapes.slice(0, 12) : Ko(e.shapes[0]), n = e.shapes.length > 12 ? e.shapes.slice(12) : [];
+function Jo(e) {
+	let t = e.shapes.length > 1 ? e.shapes.slice(0, 12) : qo(e.shapes[0]), n = e.shapes.length > 12 ? e.shapes.slice(12) : [];
 	return t.map((r, i) => ({
 		id: `${e.id}~${i}`,
 		kind: "dynamic",
@@ -5291,16 +5291,16 @@ function qo(e) {
 	}));
 }
 // src/physics/planck.ts
-var Jo = 160, Yo = 8, Xo = 3, Zo = 1, Qo = .1, $o = .4 * (2 * Math.PI * 3) ** 2, es = 20, ts = .1, ns = .02, rs = .25, is = 48, as = .035, os = .01, ss = .05, cs = 4, ls = 2, us = .92, ds = .4, fs = /* @__PURE__ */ new Set([
+var Yo = 160, Xo = 8, Zo = 3, Qo = 1, $o = .1, es = .4 * (2 * Math.PI * 3) ** 2, ts = 20, ns = .1, rs = .02, is = .25, as = 48, os = .035, ss = .01, cs = .05, ls = 4, us = 2, ds = .92, fs = .4, ps = /* @__PURE__ */ new Set([
 	"water",
 	"fire",
 	"smoke",
 	"fog"
-]), ps = 4, ms = .4, hs = 3, gs = 2.5, _s = 1.5, vs = .5, ys = .6, bs = 3, xs = 1.5, Ss = 9.8 / Math.PI, Cs = .15, ws = {
+]), ms = 4, hs = .4, gs = 3, _s = 2.5, vs = 1.5, ys = .5, bs = .6, xs = 3, Ss = 1.5, Cs = 9.8 / Math.PI, ws = .15, Ts = {
 	min: .8,
 	max: 1.12
-}, Ts = .03;
-function Es(e, t) {
+}, Es = .03;
+function Ds(e, t) {
 	let n = e, r = [
 		[
 			0,
@@ -5353,8 +5353,8 @@ function Es(e, t) {
 		cy: o / (3 * i)
 	};
 }
-var Ds = .5, Os = .06;
-function ks(e, t) {
+var Os = .5, ks = .06;
+function As(e, t) {
 	switch (e.type) {
 		case "circle": return [new jr(new m(e.c?.[0] ?? 0, e.c?.[1] ?? 0), e.r)];
 		case "box": return [new wi(e.hw, e.hh, new m(e.c?.[0] ?? 0, e.c?.[1] ?? 0), e.angle ?? 0)];
@@ -5377,7 +5377,7 @@ function ks(e, t) {
 		}
 	}
 }
-var As = class {
+var js = class {
 	world;
 	bodies = /* @__PURE__ */ new Map();
 	floor;
@@ -5403,7 +5403,7 @@ var As = class {
 	touches = /* @__PURE__ */ new Map();
 	gears = /* @__PURE__ */ new Set();
 	ice = [];
-	fluid = new No();
+	fluid = new Po();
 	taps = [];
 	damp = /* @__PURE__ */ new Map();
 	soaked = /* @__PURE__ */ new Map();
@@ -5440,7 +5440,7 @@ var As = class {
 	constructor(e) {
 		this.gravity = new m(e.world.gravity[0], e.world.gravity[1]), this.wind = e.world.wind ?? 0, this.temperature = e.world.temperature ?? 66, this.world = new dr({ gravity: this.gravity }), this.world.on("begin-contact", (e) => {
 			let t = e.getFixtureA().getFriction(), n = e.getFixtureB().getFriction();
-			e.setFriction(Math.min(t, n) < ts ? Math.min(t, n) : Math.sqrt(t * n));
+			e.setFriction(Math.min(t, n) < ns ? Math.min(t, n) : Math.sqrt(t * n));
 			let r = e.getWorldManifold(null)?.normal;
 			if (r && !e.getFixtureA().getUserData() && !e.getFixtureB().getUserData()) {
 				let t = e.getFixtureA().getBody().getLinearVelocity(), n = e.getFixtureB().getBody().getLinearVelocity();
@@ -5523,9 +5523,9 @@ var As = class {
 			else if (r.anchorB) {
 				let t = new m(r.anchorB[0], r.anchorB[1]), n = Math.max(.05, m.distance(a, t));
 				if (r.type === "spring") {
-					let n = e.getMass(), o = i.getMass(), s = n > 0 && o > 0 ? n * o / (n + o) : Math.max(n, o, .001), c = $o * ((r.params?.stiffness ?? 3) / 3) ** 2;
+					let n = e.getMass(), o = i.getMass(), s = n > 0 && o > 0 ? n * o / (n + o) : Math.max(n, o, .001), c = es * ((r.params?.stiffness ?? 3) / 3) ** 2;
 					this.world.createJoint(new Fr({
-						frequencyHz: Math.min(es, Math.sqrt(c / s) / (2 * Math.PI)),
+						frequencyHz: Math.min(ts, Math.sqrt(c / s) / (2 * Math.PI)),
 						dampingRatio: r.params?.damping ?? .3,
 						collideConnected: !0
 					}, e, i, a, t));
@@ -5542,7 +5542,7 @@ var As = class {
 		let r = [...n.keys()];
 		for (let e = 0; e < r.length; e++) for (let t = e + 1; t < r.length; t++) {
 			let i = r[e], a = r[t], o = this.gearRadius(i), s = this.gearRadius(a), c = m.distance(i.getWorldCenter(), a.getWorldCenter()) / (o + s);
-			c < ws.min || c > ws.max || this.world.createJoint(new Xr({}, i, a, n.get(i), n.get(a), s / o));
+			c < Ts.min || c > Ts.max || this.world.createJoint(new Xr({}, i, a, n.get(i), n.get(a), s / o));
 		}
 		this.rules = (e.automation ?? []).map((e) => ({
 			def: e,
@@ -5554,7 +5554,7 @@ var As = class {
 		return t?.type === "circle" ? t.r : .3;
 	}
 	addLinks(e, t, n, r, i, a) {
-		let o = Math.min(is, Math.round(a / rs));
+		let o = Math.min(as, Math.round(a / is));
 		if (o < 2) return;
 		let s = {
 			a: t,
@@ -5570,12 +5570,12 @@ var As = class {
 				angularDamping: .1
 			});
 			t.createFixture({
-				shape: new wi(c / 2, as),
-				density: os / (as * 2),
-				friction: ss,
+				shape: new wi(c / 2, os),
+				density: ss / (os * 2),
+				friction: cs,
 				restitution: 0,
-				filterCategoryBits: ls,
-				filterMaskBits: cs,
+				filterCategoryBits: us,
+				filterMaskBits: ls,
 				userData: s
 			}), this.world.createJoint(new Hr({}, d, t, u(e / o))), s.links.push(t), d = t;
 		}
@@ -5705,7 +5705,7 @@ var As = class {
 	runPistons() {
 		for (let e of this.pistons) {
 			let t = e.joint.getJointTranslation();
-			t >= e.length - Ts ? e.dir = -1 : t <= Ts && (e.dir = 1);
+			t >= e.length - Es ? e.dir = -1 : t <= Es && (e.dir = 1);
 			let n = e.signal === null || this.on[e.signal];
 			e.joint.setMotorSpeed(n ? e.dir * e.speed : 0), n && (e.joint.getBodyA().setAwake(!0), e.joint.getBodyB().setAwake(!0));
 		}
@@ -5720,7 +5720,7 @@ var As = class {
 			let n = this.info.get(e), r = this.info.get(t);
 			if (!n || !r || !t.isDynamic()) continue;
 			let i = `${n.id}|${r.id}`;
-			if (this.time - (this.launched.get(i) ?? -9) < ds) continue;
+			if (this.time - (this.launched.get(i) ?? -9) < fs) continue;
 			this.launched.set(i, this.time);
 			let a = this.arrow(e, n), o = t.getLinearVelocity(), s = o.x * a.x + o.y * a.y;
 			t.setAwake(!0);
@@ -5750,13 +5750,13 @@ var As = class {
 			center: new m(),
 			I: 0
 		};
-		for (let s of t.shapes) for (let c of ks(s, t.kind === "fixed")) c.computeMass(o, t.props?.density ?? n.density), i += o.mass, c.computeMass(o, 1), a += o.mass, e.createFixture({
+		for (let s of t.shapes) for (let c of As(s, t.kind === "fixed")) c.computeMass(o, t.props?.density ?? n.density), i += o.mass, c.computeMass(o, 1), a += o.mass, e.createFixture({
 			shape: c,
 			density: t.props?.density ?? n.density,
 			friction: t.props?.friction ?? n.friction,
-			restitution: r === "trampoline" ? us : t.props?.restitution ?? n.restitution,
-			isSensor: r === "sensor" || !!r && fs.has(r),
-			...t.kind === "fixed" ? { filterCategoryBits: cs } : {}
+			restitution: r === "trampoline" ? ds : t.props?.restitution ?? n.restitution,
+			isSensor: r === "sensor" || !!r && ps.has(r),
+			...t.kind === "fixed" ? { filterCategoryBits: ls } : {}
 		});
 		return this.weights.set(e, Math.max(i, .02)), this.info.set(e, t), this.areas.set(e, Math.max(a, .01)), a;
 	}
@@ -5764,20 +5764,20 @@ var As = class {
 		let n = this.temperature;
 		for (let r of this.heaters) {
 			let i = r.def.props?.signal;
-			(i === void 0 || this.on[i]) && (n += Ro(this.gap(this.boxOf(r.body), {
+			(i === void 0 || this.on[i]) && (n += zo(this.gap(this.boxOf(r.body), {
 				minX: e,
 				minY: t,
 				maxX: e,
 				maxY: t
 			})));
 		}
-		for (let r of this.fires) n += Uo(this.flameGap(this.boxOf(r.body), {
+		for (let r of this.fires) n += Wo(this.flameGap(this.boxOf(r.body), {
 			minX: e,
 			minY: t,
 			maxX: e,
 			maxY: t
 		}));
-		for (let r of this.blazes) r.out || (n += Uo(this.flameGap(this.boxOf(r.body), {
+		for (let r of this.blazes) r.out || (n += Wo(this.flameGap(this.boxOf(r.body), {
 			minX: e,
 			minY: t,
 			maxX: e,
@@ -5805,9 +5805,9 @@ var As = class {
 			for (let e of this.blazes) {
 				if (e.out) continue;
 				let t = this.boxOf(e.body), r = 0;
-				for (let e = 0; e < this.fluid.count && r < ps; e++) this.fluid.x[e] >= t.minX && this.fluid.x[e] <= t.maxX && this.fluid.y[e] >= t.minY && this.fluid.y[e] <= t.maxY && r++;
+				for (let e = 0; e < this.fluid.count && r < ms; e++) this.fluid.x[e] >= t.minX && this.fluid.x[e] <= t.maxX && this.fluid.y[e] >= t.minY && this.fluid.y[e] <= t.maxY && r++;
 				let i = Math.max(1e-6, (t.maxX - t.minX) * (t.maxY - t.minY)), a = this.waters.some((e) => Math.max(0, Math.min(t.maxX, e.box.maxX) - Math.max(t.minX, e.box.minX)) * Math.max(0, Math.min(t.maxY, e.box.maxY) - Math.max(t.minY, e.box.minY)) / i > .25);
-				r >= ps || a ? (e.out = !0, this.events.push({
+				r >= ms || a ? (e.out = !0, this.events.push({
 					kind: "douse",
 					body: e.id
 				})) : n.push(t);
@@ -5815,8 +5815,8 @@ var As = class {
 			let r = [];
 			for (let i of this.tinder) {
 				let a = this.boxOf(i.body), o = Qa(this.info.get(i.body).material).ignites, s = this.temperature;
-				for (let e of t) s += Ro(this.gap(a, e));
-				for (let e of n) s += Uo(this.flameGap(e, a));
+				for (let e of t) s += zo(this.gap(a, e));
+				for (let e of n) s += Wo(this.flameGap(e, a));
 				i.hot = (this.under.get(i.body) ?? 0) > .3 || this.isDamp(i.body) ? 0 : s >= o ? i.hot + 6 * e : Math.max(0, i.hot - 6 * e), i.hot >= 1.5 && r.push(i);
 			}
 			for (let e of r) {
@@ -5862,7 +5862,7 @@ var As = class {
 			}
 			if (n.lost += n.rate * e, n.lost - n.shown < .003) continue;
 			n.shown = n.lost;
-			let r = Vo(n.whole, n.lost);
+			let r = Ho(n.whole, n.lost);
 			if (!r) {
 				t.push(n);
 				continue;
@@ -5944,9 +5944,9 @@ var As = class {
 		let t = [];
 		for (let n of this.ice) {
 			let r = n.body.getWorldCenter(), i = this.under.get(n.body) ?? 0, a = Math.max(i, Math.min(1, Math.max(0, ((this.fluid.touched.get(n.body) ?? 0) - 8) / 16)));
-			if (n.lost += Fo * e * Lo(this.warmth(r.x, r.y)) * (1 + 2 * a), n.lost - n.shown < .0015) continue;
+			if (n.lost += Io * e * Ro(this.warmth(r.x, r.y)) * (1 + 2 * a), n.lost - n.shown < .0015) continue;
 			n.shown = n.lost;
-			let o = n.area, s = Vo(n.whole, n.lost);
+			let o = n.area, s = Ho(n.whole, n.lost);
 			if (!s) {
 				i < .3 && this.spill(n, o), t.push(n.id);
 				continue;
@@ -5999,7 +5999,7 @@ var As = class {
 			for (; t.owed >= 2;) {
 				t.owed -= 2;
 				let e = !1;
-				for (let t of [-.06, Os]) {
+				for (let t of [-.06, ks]) {
 					let n = a + .08;
 					this.fluid.add(o.x + r.x * n - r.y * t, o.y + r.y * n + r.x * t, s.x + r.x * 2.5, s.y + r.y * 2.5) || (e = !0);
 				}
@@ -6012,7 +6012,7 @@ var As = class {
 		}
 	}
 	isDamp(e) {
-		return this.time - (this.damp.get(e) ?? -9) < Ds;
+		return this.time - (this.damp.get(e) ?? -9) < Os;
 	}
 	runWater(e) {
 		if (this.runTaps(e), this.fluid.count === 0) return;
@@ -6022,15 +6022,15 @@ var As = class {
 				x: t.x,
 				y: t.y,
 				mu: e.mu,
-				near: .6 * Math.sqrt(e.mu / Ss / Math.PI),
-				reach: Math.sqrt(e.mu / Cs)
+				near: .6 * Math.sqrt(e.mu / Cs / Math.PI),
+				reach: Math.sqrt(e.mu / ws)
 			};
 		});
 		this.fluid.step(e, this.world, this.gravity.x, this.gravity.y, t, (e) => !e.isSensor() && !e.getUserData());
 		for (let [e, t] of this.fluid.touched) {
 			if (t >= 3 && e.isDynamic() && this.time - (this.damp.get(e) ?? -9) > .5) {
 				let t = this.info.get(e);
-				t && e.getLinearVelocity().length() > xs && this.events.push({
+				t && e.getLinearVelocity().length() > Ss && this.events.push({
 					kind: "splash",
 					body: t.id,
 					other: t.id
@@ -6058,14 +6058,14 @@ var As = class {
 		for (let t = e.getFixtureList(); t; t = t.getNext()) {
 			let n = t.getShape();
 			n.computeMass(s, 1), o += s.mass;
-			let r = Es(this.outline(e, n), i);
+			let r = Ds(this.outline(e, n), i);
 			r.area <= 1e-6 || (a += r.area, e.applyForce(new m(0, +-this.gravity.y * r.area), new m(r.cx, r.cy), !0), this.note(e, "float", 0, +-this.gravity.y * r.area, void 0, {
 				x: r.cx,
 				y: r.cy
 			}));
 		}
 		if (a <= 0) return;
-		let c = Math.min(1, a / Math.max(o, 1e-6)), l = e.getLinearVelocity(), u = bs * c;
+		let c = Math.min(1, a / Math.max(o, 1e-6)), l = e.getLinearVelocity(), u = xs * c;
 		e.applyForceToCenter(new m(-l.x * u * e.getMass() * .3, -l.y * u * e.getMass()), !0), this.note(e, "drag", -l.x * u * e.getMass() * .3, -l.y * u * e.getMass()), e.applyTorque(-e.getAngularVelocity() * u * e.getInertia(), !0);
 	}
 	drops() {
@@ -6078,8 +6078,8 @@ var As = class {
 		};
 	}
 	wetFloor(e) {
-		let t = e.getFixtureA().getFriction(), n = e.getFixtureB().getFriction(), r = Math.min(t, n) < ts ? Math.min(t, n) : Math.sqrt(t * n), i = e.getWorldManifold(null)?.points[0];
-		i && this.fluid.near(i.x, i.y, .2) >= 2 && (r = Math.min(r, Io)), e.setFriction(r);
+		let t = e.getFixtureA().getFriction(), n = e.getFixtureB().getFriction(), r = Math.min(t, n) < ns ? Math.min(t, n) : Math.sqrt(t * n), i = e.getWorldManifold(null)?.points[0];
+		i && this.fluid.near(i.x, i.y, .2) >= 2 && (r = Math.min(r, Lo)), e.setFriction(r);
 	}
 	takeMelts() {
 		let e = this.melted;
@@ -6087,18 +6087,18 @@ var As = class {
 	}
 	createBody(e) {
 		let t = e.props?.role, n = t === "trapdoor" && e.kind === "dynamic", r = this.world.createBody({
-			type: (t === "smoke" || t === "fog") && e.kind !== "decor" ? "kinematic" : e.kind === "dynamic" && !n && !(t && fs.has(t)) ? "dynamic" : "static",
+			type: (t === "smoke" || t === "fog") && e.kind !== "decor" ? "kinematic" : e.kind === "dynamic" && !n && !(t && ps.has(t)) ? "dynamic" : "static",
 			position: new m(e.pose.x, e.pose.y),
 			angle: e.pose.angle,
 			bullet: e.props?.bullet ?? !1,
-			angularDamping: (this.gravity.length() > 0 ? Qo : 0) + (e.props?.drag ?? 0),
-			linearDamping: (this.gravity.length() > 0 ? ns : 0) + (e.props?.drag ?? 0)
+			angularDamping: (this.gravity.length() > 0 ? $o : 0) + (e.props?.drag ?? 0),
+			linearDamping: (this.gravity.length() > 0 ? rs : 0) + (e.props?.drag ?? 0)
 		}), i = this.shape(r, e);
-		if (Wo(e, Qa(e.material).ignites) && this.tinder.push({
+		if (Go(e, Qa(e.material).ignites) && this.tinder.push({
 			id: e.id,
 			body: r,
 			hot: 0
-		}), Bo(e) && this.ice.push({
+		}), Vo(e) && this.ice.push({
 			id: e.id,
 			body: r,
 			whole: e,
@@ -6137,7 +6137,7 @@ var As = class {
 			else if (t === "planet") this.planets.push({
 				body: r,
 				at: a,
-				mu: Ss * Math.max(i, .01)
+				mu: Cs * Math.max(i, .01)
 			});
 			else {
 				let t = {
@@ -6270,7 +6270,7 @@ var As = class {
 	}
 	step(e) {
 		this.dt = e, this.acting = [];
-		let t = Zo * this.gravity.length() / 9.8;
+		let t = Qo * this.gravity.length() / 9.8;
 		for (let n of this.bodies.values()) {
 			if (!n.isDynamic() || !n.isAwake() || !this.round.has(n)) continue;
 			let r = n.getAngularVelocity();
@@ -6279,11 +6279,14 @@ var As = class {
 			for (let e = n.getContactList(); e && !i; e = e.next ?? null) i = e.contact.isTouching();
 			i && n.setAngularVelocity(Math.abs(r) <= t * e ? 0 : r - Math.sign(r) * t * e);
 		}
-		this.knocks.clear(), this.runPistons(), this.applyForces(), this.runWater(e), this.world.step(e, Yo, Xo), (!this.watched || this.watched.isAwake()) && (this.felt = this.acting), this.afterStep(e), this.melt(e), this.burn(e), this.breakWhatWasHitTooHard();
+		this.knocks.clear(), this.runPistons(), this.applyForces(), this.runWater(e), this.world.step(e, Xo, Zo), (!this.watched || this.watched.isAwake()) && (this.felt = this.acting), this.afterStep(e), this.melt(e), this.burn(e), this.breakWhatWasHitTooHard();
 		for (let e of this.bodies.values()) e.isActive() && e.getPosition().y < this.floor && e.setActive(!1);
 	}
+	air(e, t) {
+		return this.airAt(e, t);
+	}
 	airAt(e, t) {
-		let n = this.wind * _s, r = 0;
+		let n = this.wind * vs, r = 0;
 		for (let i of this.fans) {
 			let a = i.def.props?.signal;
 			if (a !== void 0 && !this.on[a]) continue;
@@ -6303,7 +6306,7 @@ var As = class {
 		let a = this.airAt((e.minX + e.maxX) / 2, (e.minY + e.maxY) / 2), o = Math.hypot(a.x, a.y);
 		if (o < 1e-6) return i;
 		let s = (n * a.x + r * a.y) / (i * o);
-		return i / Math.max(1 / gs, 1 + 1.5 * Math.min(1, o / hs) * s);
+		return i / Math.max(1 / _s, 1 + 1.5 * Math.min(1, o / gs) * s);
 	}
 	applyForces() {
 		let e = (e) => e?.props?.signal !== void 0 && !this.on[e.props.signal];
@@ -6314,15 +6317,15 @@ var As = class {
 		}
 		for (let e of this.clouds) {
 			let t = e.getPosition(), n = this.airAt(t.x, t.y);
-			e.setLinearVelocity(new m(n.x * ms, n.y * ms));
+			e.setLinearVelocity(new m(n.x * hs, n.y * hs));
 		}
 		if (!this.wind && !this.fans.length && !this.magnets.length && !this.waters.length && !this.planets.length) return;
 		let t = this.planets.map((e) => ({
 			body: e.body,
 			from: e.body.getWorldPoint(e.at),
 			mu: e.mu,
-			near: .6 * Math.sqrt(e.mu / Ss / Math.PI),
-			reach: Math.sqrt(e.mu / Cs)
+			near: .6 * Math.sqrt(e.mu / Cs / Math.PI),
+			reach: Math.sqrt(e.mu / ws)
 		})), n = this.fans.filter((t) => !e(t.def)).map((e) => ({
 			...e,
 			from: e.body.getWorldPoint(e.at),
@@ -6343,20 +6346,20 @@ var As = class {
 				if (s && r.some((t) => t.moving && t.body !== e && m.distance(t.from, o) < 5)) e.setAwake(!0);
 				else continue;
 			}
-			let c = Math.sqrt(this.areas.get(e) ?? .01) * (1 - (this.under.get(e) ?? 0)), l = e.getLinearVelocity(), u = this.wind ? vs * c * (this.wind * _s - l.x) : 0, d = 0;
+			let c = Math.sqrt(this.areas.get(e) ?? .01) * (1 - (this.under.get(e) ?? 0)), l = e.getLinearVelocity(), u = this.wind ? ys * c * (this.wind * vs - l.x) : 0, d = 0;
 			u && this.note(e, "wind", u, 0);
 			for (let t of n) {
 				if (t.body === e) continue;
 				let n = o.x - t.from.x, r = o.y - t.from.y, i = n * t.d.x + r * t.d.y;
 				if (i <= 0 || i >= 7 || Math.abs(n * t.d.y - r * t.d.x) > t.half + c / 2) continue;
-				let a = vs * c * (10 * (1 - i / 7) - (l.x * t.d.x + l.y * t.d.y));
+				let a = ys * c * (10 * (1 - i / 7) - (l.x * t.d.x + l.y * t.d.y));
 				u += t.d.x * a, d += t.d.y * a, this.note(e, "fan", t.d.x * a, t.d.y * a, this.info.get(t.body)?.id);
 			}
 			if (s) for (let t of r) {
 				if (t.body === e) continue;
 				let n = t.from.x - o.x, r = t.from.y - o.y, i = Math.hypot(n, r);
 				if (i >= 5 || i < 1e-6) continue;
-				let a = e.getMass() * 12 / Math.max(i, ys) ** 2 / i;
+				let a = e.getMass() * 12 / Math.max(i, bs) ** 2 / i;
 				u += n * a, d += r * a, this.note(e, "magnet", n * a, r * a, this.info.get(t.body)?.id), t.body.isDynamic() && (t.body.applyForce(new m(-n * a, -r * a), t.from, !0), this.note(t.body, "magnet", -n * a, -r * a, this.info.get(e)?.id));
 			}
 			for (let n of t) {
@@ -6378,7 +6381,7 @@ var As = class {
 			for (let t of this.waters) {
 				if (l.x <= t.box.minX || c.x >= t.box.maxX || l.y <= t.box.minY || c.y >= t.box.maxY) continue;
 				u ??= this.outline(e, s);
-				let n = Es(u, t.box);
+				let n = Ds(u, t.box);
 				if (n.area <= 1e-6) continue;
 				r += n.area, a = t.id;
 				let i = +n.area;
@@ -6396,7 +6399,7 @@ var As = class {
 		if (!this.wet.has(e)) {
 			this.wet.add(e);
 			let t = this.info.get(e);
-			t && Math.hypot(o.x, o.y) > xs && this.events.push({
+			t && Math.hypot(o.x, o.y) > Ss && this.events.push({
 				kind: "splash",
 				body: a,
 				other: t.id
@@ -6405,7 +6408,7 @@ var As = class {
 		this.soaked.set(e, this.time);
 		let s = Math.min(1, r / Math.max(i, 1e-6));
 		this.under.set(e, s);
-		let c = bs * s;
+		let c = xs * s;
 		e.applyForceToCenter(new m(-o.x * c * e.getMass(), -o.y * c * e.getMass()), !1), this.note(e, "drag", -o.x * c * e.getMass(), -o.y * c * e.getMass()), e.applyTorque(-e.getAngularVelocity() * c * e.getInertia(), !1);
 	}
 	outline(e, t) {
@@ -6425,8 +6428,8 @@ var As = class {
 			if (!r || !n) continue;
 			let i = n.props?.strength ?? Qa(n.material).strength ?? 0;
 			if (i <= 0 || t / this.weights.get(e) <= i) continue;
-			let a = qo(n);
-			if (a.length < 2 || this.fragments + a.length > Jo) continue;
+			let a = Jo(n);
+			if (a.length < 2 || this.fragments + a.length > Yo) continue;
 			let o = e.getPosition(), s = {
 				x: o.x,
 				y: o.y,
@@ -6489,9 +6492,9 @@ var As = class {
 		this.ropes.clear(), this.bodies.clear();
 	}
 };
-function js(e) {
-	return new As(e);
+function Ms(e) {
+	return new js(e);
 }
 // src/sim/simulation.ts
-var Ms = 1 / 60;
-export { Ms as STEP, $a as allMaterials, js as createPlanckWorld, ro as emptyScene, Qa as getMaterial, so as validateScene };
+var Ns = 1 / 60;
+export { ho as DROP_AREA, mo as DROP_SPACING, _o as MAX_DROPS, Ns as STEP, $a as allMaterials, Ms as createPlanckWorld, ro as emptyScene, Qa as getMaterial, so as validateScene };
