@@ -1879,3 +1879,123 @@ tests.push(
     assert(highest < rest - 20, `the crate was not thrown up (rose ${(rest - highest).toFixed(0)} px)`);
   }],
 );
+
+// ------------------------------------- things hurt and move the hero; enemies cope with things
+const STILL = { stats: { hp: 30, speed: 0, touchDamage: 0, score: 10 } };
+/** A level with physics from a map, raw entities and a stand-in enemy. */
+function scene(map, entities, { physics = {}, enemy = fakeEnemy() } = {}) {
+  const level = mapLevel(map);
+  level.doc.physics = physics;
+  level.doc.entities = entities;
+  return new World(level, fighter(), QUIET, { ...OBJECTS, 'enemy/dummy': enemy });
+}
+const OPEN = ['S...............', '................', '................', '................', '################'];
+const count = (world, type, ticks, intents = {}, each = () => {}) => { let n = 0; runWorld(world, intents, ticks, (w, i) => { n += w.events.filter(e => e.type === type).length; w.events.length = 0; each(w, i); }); return n; };
+
+tests.push(
+  ['a crate that falls on the hero hurts it, once', () => {
+    const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 4, row: 0, physical: true }]), hero = world.hero;
+    hero.placeAt(crateOf(world).x, 4 * TILE);
+    const hp = hero.hp, crushes = count(world, 'crush', 150);
+    assert(crushes === 1, `expected one crush, got ${crushes}`);
+    assert(hero.hp < hp && hero.hp > hp - 30, `expected the hero hurt a little, ${hp} → ${hero.hp}`);
+  }],
+  ['a crate the hero is shoving, or standing on, does not hurt it', () => {
+    const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 3, row: 3, physical: true }]), hero = world.hero;
+    hero.placeAt(2 * TILE, 4 * TILE);
+    const hp = hero.hp;
+    const crushes = count(world, 'crush', 300, { dir: 1 });
+    assert(crushes === 0 && hero.hp === hp, `shoving a crate hurt the hero (${crushes} crushes, hp ${hero.hp})`);
+  }],
+  ['a crate knocked into the hero\'s side moves the hero along', () => {
+    const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 5, row: 3, physical: true }]), hero = world.hero, crate = crateOf(world);
+    hero.placeAt(1 * TILE, 4 * TILE);
+    runWorld(world, {}, 40);
+    hero.placeAt(crate.rect().l - hero.body.w / 2 - 15, 4 * TILE);
+    runWorld(world, {}, 5);
+    const from = hero.body.x;
+    // Knocked towards the hero, at under the speed that would hurt.
+    world.physics.knock(crate.thing, crate.thing.last.x, crate.thing.last.y, -1, 0, 14);
+    const hp = hero.hp;
+    runWorld(world, {}, 40);
+    assert(hero.body.x < from - 3, `the hero was not moved (${from.toFixed(1)} → ${hero.body.x.toFixed(1)})`);
+    assert(hero.hp === hp, 'a slow crate hurt the hero');
+    assert(crate.rect().l >= hero.body.x + hero.body.w / 2 - 6, 'the crate went into the hero instead of moving it');
+  }],
+  ['crushing goes by weight: stone hurts more than wood, and nothing more than the most', () => {
+    const fall = (material) => {
+      const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 8, row: 0, physical: true, material }, { type: 'enemy', id: 'dummy', col: 8, row: 3 }],
+        { enemy: fakeEnemy({}, { stats: { hp: 500, speed: 0, touchDamage: 0, score: 1 } }) });
+      runWorld(world, {}, 120, w => w.hero.placeAt(1 * TILE, 1 * TILE));
+      return 500 - world.enemies[0].hp;
+    };
+    const wood = fall('wood'), stone = fall('stone'), steel = fall('steel');
+    assert(wood >= 3 && stone > wood * 1.6, `expected stone to hurt well over wood, got wood ${wood}, stone ${stone}`);
+    assert(steel > stone && steel <= 80, `expected steel over stone and no more than 80, got ${steel}`);
+  }],
+  ['a crate moving away from an enemy does not hurt it', () => {
+    const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 8, row: 3, physical: true }, { type: 'enemy', id: 'dummy', col: 8, row: 3 }], { enemy: fakeEnemy({}, STILL) });
+    const crate = crateOf(world), enemy = world.enemies[0];
+    world.hero.placeAt(1 * TILE, 1 * TILE);
+    runWorld(world, {}, 30, w => w.hero.placeAt(1 * TILE, 1 * TILE));
+    enemy.body.x = crate.rect().l - 6;       // just behind the crate, overlapping its back edge
+    world.physics.knock(crate.thing, crate.thing.last.x, crate.thing.last.y, 1, -0.3, 30);
+    const crushes = count(world, 'crush', 40, {}, w => w.hero.placeAt(1 * TILE, 1 * TILE));
+    assert(crushes === 0 && enemy.hp === 30, `a crate flying away hurt the enemy behind it (hp ${enemy.hp})`);
+  }],
+  ['a chasing enemy hops over a crate to reach the hero', () => {
+    const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 7, row: 3, physical: true }, { type: 'enemy', id: 'dummy', col: 9, row: 3 }]);
+    const enemy = world.enemies[0], crate = crateOf(world), hero = world.hero;
+    hero.placeAt(4 * TILE, 4 * TILE);
+    let highest = 4 * TILE, least = Infinity;
+    runWorld(world, {}, 400, () => { highest = Math.min(highest, enemy.body.y); least = Math.min(least, enemy.body.x); });
+    assert(highest < 4 * TILE - 25, `the enemy never left the ground (highest ${(4 * TILE - highest).toFixed(0)} px)`);
+    assert(least < crate.rect().l, `the enemy did not get past the crate (as far as x ${least.toFixed(0)}, crate ${crate.rect().l.toFixed(0)})`);
+  }],
+  ['an enemy\'s swing breaks a crate in front of it', () => {
+    const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 7, row: 3, physical: true }, { type: 'enemy', id: 'dummy', col: 7, row: 3 }], { enemy: fakeEnemy({}, STILL) });
+    const enemy = world.enemies[0], crate = crateOf(world), hero = world.hero;
+    hero.placeAt(1 * TILE, 4 * TILE);
+    runWorld(world, {}, 30);
+    enemy.body.x = crate.rect().l - enemy.body.w / 2 - 4; enemy.facing = 1;
+    enemy.startAttack('attack1', { body: { x: enemy.body.x + 50 } });
+    runWorld(world, {}, 120);
+    assert(crate.state !== 'idle', 'the swing did not break the crate');
+    assert(world.physics.things.size === 0, 'the broken crate is still in the physics');
+  }],
+  ['an enemy standing on a floating crate is carried, and weighs it down', () => {
+    const pool = { pools: [{ col: 2, row: 3, cols: 6, rows: 2 }] };
+    const map = ['..........', '....S.....', '..........', '##......##', '##......##', '##########'];
+    const world = scene(map, [{ type: 'object', id: 'crate', col: 4, row: 1, physical: true }, { type: 'enemy', id: 'dummy', col: 9, row: 2 }], { physics: pool, enemy: fakeEnemy({}, STILL) });
+    const crate = crateOf(world), enemy = world.enemies[0];
+    world.hero.placeAt(9 * TILE, 3 * TILE);
+    runWorld(world, {}, 400);
+    const alone = crate.thing.last.y;
+    if (!crate.thing.top) return assert(false, 'the test is wrong: the crate is not floating square');
+    enemy.body.x = crate.x; enemy.body.y = crate.thing.top.t; enemy.body.vy = 0; enemy.body.grounded = true;
+    runWorld(world, {}, 240);
+    assert(crate.thing.last.y > alone + 3, `the enemy's weight did not push the crate down (${crate.thing.last.y.toFixed(1)} against ${alone.toFixed(1)})`);
+  }],
+  ['an enemy in deep water sinks and walks along the bottom, slowly', () => {
+    const map = ['S.........', '..........', '..........', '##......##', '##......##', '##......##', '##########'];
+    const world = scene(map, [{ type: 'enemy', id: 'dummy', col: 6, row: 2 }], { physics: { pools: [{ col: 2, row: 3, cols: 6, rows: 3 }] }, enemy: fakeEnemy({ leavesPlatform: true, dropsOffLedges: true }) });
+    const enemy = world.enemies[0], hero = world.hero;
+    hero.placeAt(1 * TILE, 3 * TILE);
+    let fastest = 0, fall = 0;
+    runWorld(world, {}, 500, () => { hero.placeAt(1 * TILE, 3 * TILE); if (enemy.inWater >= 0.55) { fastest = Math.max(fastest, Math.abs(enemy.body.vx)); fall = Math.max(fall, enemy.body.vy); } });
+    assert(near(enemy.body.y, 6 * TILE, 2) && enemy.body.grounded, `the enemy is not on the bottom (y ${enemy.body.y.toFixed(0)})`);
+    assert(fastest > 20 && fastest <= 61, `expected it to walk at no more than 0.6 of its speed, fastest ${fastest.toFixed(0)}`);
+    assert(fall <= 201, `it fell through the water at ${fall.toFixed(0)} px/s`);
+  }],
+);
+
+tests.push(
+  ['a hero that falls off a ledge beside the crate it pushed is not hurt by it', () => {
+    const map = ['S...........', '............', '#####.......', '#####.......', '............', '............', '############'];
+    const world = scene(map, [{ type: 'object', id: 'crate', col: 3, row: 1, physical: true }]), hero = world.hero;
+    hero.placeAt(2 * TILE, 2 * TILE);
+    const hp = hero.hp, crushes = count(world, 'crush', 420, { dir: 1 });
+    assert(hero.body.y > 5 * TILE && crateOf(world).y > 5 * TILE, 'the test is wrong: the hero and the crate did not both go over the edge');
+    assert(crushes === 0 && hero.hp === hp, `the hero was hurt by its own crate (${crushes} crushes, hp ${hp} → ${hero.hp})`);
+  }],
+);

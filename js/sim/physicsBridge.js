@@ -21,6 +21,7 @@
 
 import { allMaterials, createPlanckWorld, emptyScene } from '../../vendor/physics-workshop.mjs';
 import { TILE } from '../level/level.js';
+import { isFree } from './physics.js';
 
 /** Art pixels in a metre. A tile is two metres; a hero is a little over one. */
 export const PX_PER_M = 48;
@@ -44,9 +45,16 @@ const ON_TOP = 8;
 /** A shot's knock on a thing, in kg·m/s for each point of damage, and the most one shot can give. */
 const KNOCK = 0.05;
 const KNOCK_MOST = 1.5;
-/** A thing going faster than this (m/s) hurts an enemy it lands on or runs into; the damage is its mass (kg) × its speed (m/s) × CRUSH. */
+/**
+ * A thing going faster than this (m/s) hurts whoever it lands on or runs into. The damage is
+ * CRUSH × √mass (kg) × speed (m/s), and CRUSH_MOST at most: a wooden crate (0.28 kg) off a ledge two
+ * tiles up (8.9 m/s) does about 16, half a skeleton's health; a stone one (1.2 kg) about 35.
+ */
 const CRUSH_SPEED = 4;
-const CRUSH = 3;
+const CRUSH = 3.5;
+const CRUSH_MOST = 80;
+/** A thing sliding or tumbling into the hero faster than this (px/s) moves the hero along with it. */
+const NUDGE_SPEED = 20;
 
 export class PhysicsBridge {
   /**
@@ -75,6 +83,8 @@ export class PhysicsBridge {
     this.events = [];
     /** Knocks waiting for the next step: {id, jx, jy, x, y} in the engine's units. */
     this.knocks = [];
+    /** Weights of those standing on things, waiting for the next step: {id, weight, x, y}. */
+    this.presses = [];
   }
 
   /**
@@ -115,17 +125,18 @@ export class PhysicsBridge {
   /**
    * Is there a thing in the way of a walker going this way? Enemies do not shove things: a thing
    * beside one is a wall to it.
+   * @returns the thing in the way, or null
    */
   inTheWay(body, dir) {
-    if (!dir) return false;
+    if (!dir) return null;
     const lead = body.x + dir * body.w / 2;
     for (const thing of this.things.values()) {
       const r = thing.box;
       if (!r || body.y <= r.t + ON_TOP || body.y - body.h >= r.b) continue;
       const gap = ((dir > 0 ? r.l : r.r) - lead) * dir;
-      if (gap <= 3 && gap > -Math.min(thing.hw, body.w / 2)) return true;
+      if (gap <= 3 && gap > -Math.min(thing.hw, body.w / 2)) return thing;
     }
-    return false;
+    return null;
   }
 
   /**
@@ -134,10 +145,42 @@ export class PhysicsBridge {
   crushers() {
     const out = [];
     for (const thing of this.things.values()) {
-      const speed = Math.hypot(thing.vx, thing.vy) / PX_PER_M;
-      if (thing.box && speed >= CRUSH_SPEED) out.push({ thing, box: thing.box, damage: Math.round(thing.mass * speed * CRUSH) });
+      // Whichever is faster of how it is moving now and how it was a step ago: something that has just landed on a head has already stopped.
+      const now = Math.hypot(thing.vx, thing.vy), before = Math.hypot(thing.was.vx, thing.was.vy);
+      const v = before > now ? thing.was : thing, speed = Math.max(now, before) / PX_PER_M;
+      if (thing.box && speed >= CRUSH_SPEED) out.push({ thing, vx: v.vx, vy: v.vy, box: thing.box, damage: Math.min(CRUSH_MOST, Math.round(CRUSH * Math.sqrt(thing.mass) * speed)) });
     }
     return out;
+  }
+
+  /**
+   * How hard a crusher (from `crushers`) hits a body: the damage, or 0 if it is not closing on the
+   * body fast enough to hurt. Goes by how fast the two are coming together, so a hero falling
+   * beside the crate it has just pushed off a ledge is not hurt by it.
+   */
+  impact(c, body) {
+    const vx = c.vx - body.vx, vy = c.vy - body.vy;
+    if (vx * (body.x - c.thing.last.x) + vy * (body.y - body.h / 2 - c.thing.last.y) <= 0) return 0;
+    const speed = Math.hypot(vx, vy) / PX_PER_M;
+    return speed < CRUSH_SPEED ? 0 : Math.min(CRUSH_MOST, Math.round(CRUSH * Math.sqrt(c.thing.mass) * speed));
+  }
+
+  /**
+   * Somebody other than the hero who is standing on a thing: carried along when it moves, and
+   * pressing down on it with their weight (felt at the next step). Call after a step, before
+   * they move. Returns the thing stood on, or null.
+   */
+  ride(body) {
+    if (!body.grounded) return null;
+    for (const thing of this.things.values()) {
+      const top = thing.top;
+      if (!top || body.x < top.l - 1 || body.x > top.r + 1 || Math.abs(body.y - (top.t - thing.dy)) > 3) continue;
+      body.x += thing.dx;
+      body.y = top.t;
+      this.presses.push({ id: thing.id, weight: HERO_DENSITY * mx(body.w) * mx(body.h) * 9.8, x: mx(body.x), y: my(body.y) });
+      return thing;
+    }
+    return null;
   }
 
   /** Hand an object over to the engine. Its box in data/objects.json is its shape. */
@@ -147,7 +190,7 @@ export class PhysicsBridge {
     this.engine.add({ id, kind: 'dynamic', material, shapes: [box(r)], pose: centre(r) });
     // The object's pivot is the middle of its foot; remember where that is from the middle of the box.
     const thing = { id, object, hw: (r.r - r.l) / 2, hh: (r.b - r.t) / 2, pivot: { x: object.x - (r.l + r.r) / 2, y: object.y - (r.t + r.b) / 2 },
-      top: null, box: null, angle: 0, vx: 0, vy: 0, dx: 0, dy: 0, last: { x: (r.l + r.r) / 2, y: (r.t + r.b) / 2 }, pushed: 0, stuck: 0, mass: 0 };
+      top: null, box: null, angle: 0, vx: 0, vy: 0, was: { vx: 0, vy: 0 }, nudge: 0, dx: 0, dy: 0, last: { x: (r.l + r.r) / 2, y: (r.t + r.b) / 2 }, pushed: 0, stuck: 0, mass: 0 };
     object.thing = thing;
     object.angle = 0;
     this.things.set(id, thing);
@@ -256,6 +299,8 @@ export class PhysicsBridge {
     // ---- knocks from shots and bursts since the last step, as the force that gives that impulse in one step
     for (const k of this.knocks) this.engine.push(k.id, k.jx / dt, k.jy / dt, { x: k.x, y: k.y });
     this.knocks.length = 0;
+    for (const w of this.presses) this.engine.push(w.id, 0, -w.weight, { x: w.x, y: w.y });
+    this.presses.length = 0;
 
     this.engine.step(dt);
 
@@ -271,9 +316,36 @@ export class PhysicsBridge {
         thing.blocked = (thing.blocked ?? 0) + dt;
         if (thing.blocked > 0.25) { thing.stuck = 0.35; thing.blocked = 0; }
       } else thing.blocked = 0;
+      // How long since the hero last shoved it. A crate the hero has just sent over an edge does not hurt the hero on the way down.
+      thing.sinceShove = thing.pushed ? 0 : (thing.sinceShove ?? 99) + dt;
+      thing.pushedBy = thing.pushed;          // which way the hero was shoving it this step, so that it does not shove the hero back
       thing.pushed = 0;
       // Fallen out of the bottom of the level: gone.
       if (thing.last.y > this.level.height + TILE * 3) thing.object.gone = true;
+    }
+
+    // ---- a thing sliding or tumbling into the hero's side moves the hero along, if there is room
+    if (!hero.dead) {
+      // The hero's mirror cannot be moved by the engine, so a thing that runs into it stops dead. What it
+      // was doing just before tells how hard it hit: the hero is slid along by its share of that, over a
+      // quarter of a second, if there is room.
+      const heroMass = HERO_DENSITY * mx(b.w) * mx(b.h);
+      for (const thing of this.things.values()) {
+        const r = thing.box, dir = Math.sign(thing.was.vx);
+        if (thing.nudge) {
+          const step = Math.sign(thing.nudge) * Math.min(Math.abs(thing.nudge), 2.5);
+          if (isFree(this.level, b.x + step, b.y, b.w, b.h)) b.x += step;
+          thing.nudge -= step;
+          if (Math.abs(thing.nudge) < 0.01) thing.nudge = 0;
+          continue;
+        }
+        if (!r || !dir || Math.abs(thing.was.vx) < NUDGE_SPEED || thing.pushedBy || Math.abs(thing.vx) > Math.abs(thing.was.vx) * 0.6) continue;
+        if (b.y <= r.t + ON_TOP || b.y - b.h >= r.b || (b.x - thing.last.x) * dir <= 0) continue;
+        // Its leading face is at the hero's near side.
+        const gap = dir > 0 ? (b.x - b.w / 2) - r.r : r.l - (b.x + b.w / 2);
+        if (gap > 3 || gap < -b.w) continue;
+        thing.nudge = dir * thing.was.vx * dir * 0.25 * thing.mass / (thing.mass + heroMass);
+      }
     }
 
     // ---- carry the hero on whatever it stands on
@@ -330,6 +402,7 @@ export class PhysicsBridge {
     thing.last = { x, y };
     thing.mass = s.mass;
     thing.angle = angle;
+    thing.was = { vx: thing.vx, vy: thing.vy };          // how it was moving before this step: what it hit with, if it has just hit something
     thing.vx = px(s.vx); thing.vy = -px(s.vy);
     const object = thing.object;
     const c = Math.cos(angle), n = Math.sin(angle);

@@ -239,7 +239,7 @@ export class Hero extends Actor {
           a.struck.add(enemy);
           world.hurtEnemy(enemy, a.ability.damage * power, this, a.ability.effect);
         }
-        world.hitObjects(area, a.struck);
+        world.hitObjects(area, a.struck, { facing: this.facing, damage: a.ability.damage * power });
       }
       if (this.dead) { /* the death pose holds until the world revives the hero */ }
       else if (this.action.t >= clipLength(clip)) {

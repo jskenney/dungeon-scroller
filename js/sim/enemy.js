@@ -7,6 +7,10 @@ import { moveBody } from './physics.js';
 import { Projectile, Eruption } from './projectile.js';
 import { sampleClip, clipLength, eventsOnFrame, locomotion } from '../assets/animation.js';
 
+/** The tallest thing (px above its feet) a chasing enemy will hop onto. */
+const HOP_MOST = 80;
+/** The fastest an enemy sinks in water (px/s). */
+const SINK_SPEED = 200;
 const HIT_EVENTS = new Set(['melee', 'impact']);
 let nextId = 1;
 
@@ -178,6 +182,10 @@ export class Enemy extends Actor {
         a.struck = true;
         world.hurtHero(a.attack.damage * (this.config.difficulty?.enemyDamage ?? 1), this, a.attack.effect);
       }
+      // The same swing breaks a crate in its way, or knocks a thing that does not break. Once per attack for each thing.
+      if (a.attack?.box && world.physics && eventsOnFrame(clip, now).some(e => HIT_EVENTS.has(e.type))) {
+        world.hitObjects(this.boxRect(a.attack.box), a.things ??= new Set(), { facing: this.facing, damage: a.attack.damage });
+      }
       if (a.leaping && b.grounded && b.vy >= 0 && a.t > 120) a.leaping = false;
       if (a.t >= clipLength(clip)) {
         if (a.attack) {
@@ -227,7 +235,8 @@ export class Enemy extends Actor {
         wantX = this.facing * speed * 0.5;
       }
       // Never walk off a ledge it is not allowed to drop from; patrols turn round instead.
-      if (wantX && !this.hover && b.grounded && !this.floorAhead(level, Math.sign(wantX)) && !(aware && this.ai.dropsOffLedges)) {
+      // (Stepping down off a crate it is standing on is not a ledge.)
+      if (wantX && !this.hover && b.grounded && !this.onThing && !this.floorAhead(level, Math.sign(wantX)) && !(aware && this.ai.dropsOffLedges)) {
         if (this.state === 'patrol') this.facing = -this.facing;
         wantX = 0;
       }
@@ -247,8 +256,26 @@ export class Enemy extends Actor {
       b.vy = Math.min(this.maxFall, b.vy + this.gravity * dt);
     }
     // A crate or a block in the way is a wall: enemies do not shove things.
-    const barred = !this.dead && (world.physics?.inTheWay(b, Math.sign(b.vx)) ?? false);
+    const dir = Math.sign(b.vx) || (this.hop && !b.grounded ? this.hop : 0);
+    const inWay = this.dead ? null : world.physics?.inTheWay(b, dir) ?? null;
+    const barred = inWay !== null;
     if (barred) b.vx = 0;
+    // Chasing, with something low enough in the way: hop onto it, or over it.
+    if (b.grounded) this.hop = 0;
+    if (barred && b.grounded && !this.hover && !this.action && this.stun <= 0 && this.state === 'chase' && inWay.box) {
+      const rise = b.y - inWay.box.t;
+      if (rise <= HOP_MOST) { b.vy = -Math.sqrt(2 * this.gravity * (rise + 16)); b.grounded = false; this.hop = dir; }
+    }
+    // Once clear of it in the air, carry on the way it was going.
+    if (this.hop && !barred && !b.grounded) b.vx = this.hop * Math.max(Math.abs(b.vx), this.g.stats.speed * 0.7);
+    // Water: enemies do not swim. They sink, and walk along the bottom slowly.
+    const wet = this.hover ? 0 : world.physics?.waterOn(this.bodyRect())?.share ?? 0;
+    this.inWater = wet;
+    if (wet > 0.2) {
+      const most = this.g.stats.speed * (wet >= 0.55 ? 0.6 : 0.8);
+      if (!this.action?.leaping) b.vx = Math.max(-most, Math.min(most, b.vx));
+      if (wet >= 0.55) b.vy = Math.min(SINK_SPEED, b.vy - b.vy * Math.min(1, 3 * dt));
+    }
     const moved = moveBody(level, b, dt);
     if ((moved.hitWall || barred) && this.state === 'patrol' && !this.action) this.facing = -this.facing;
     if (b.y - b.h > level.height + 200) this.gone = true;        // fell out of the level

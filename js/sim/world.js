@@ -369,9 +369,14 @@ export class World {
   }
 
   /** Break anything breakable inside an attack's area. `struck` remembers what one attack already hit. */
-  hitObjects(area, struck) {
+  hitObjects(area, struck, source = null) {
     for (const object of this.objects) {
-      if (!object.ready('attack') || struck.has(object) || !overlap(area, object.rect())) continue;
+      if (struck.has(object) || !overlap(area, object.rect())) continue;
+      if (!object.ready('attack')) {
+        // A swing at a physical thing that does not break knocks it, forwards and a little up.
+        if (object.thing && source && object.state === 'idle') { struck.add(object); this.physics.knock(object.thing, object.thing.last.x, object.thing.last.y, source.facing ?? 1, -0.4, source.damage ?? 0); }
+        continue;
+      }
       struck.add(object);
       this.useObject(object);
     }
@@ -411,6 +416,8 @@ export class World {
       for (const object of this.objects) if (object.thing && (object.gone || object.state === 'vanishing' || (object.state === 'using' && object.g.behaviour === 'breakable'))) this.physics.remove(object);
       this.physics.step(hero, dt);
       this.events.push(...this.physics.events);
+      // Enemies standing on things are carried by them and weigh on them.
+      for (const enemy of this.enemies) enemy.onThing = !enemy.dead && !enemy.hover && this.physics.ride(enemy.body) !== null;
     }
 
     this.updateArena();
@@ -422,10 +429,20 @@ export class World {
     if (this.physics) {
       for (const c of this.physics.crushers()) {
         const hit = c.thing.hit ??= new Map();
+        // The hero too, unless it is the one shoving the thing or standing on it.
+        const onHero = !hero.dead && (c.thing.sinceShove ?? 99) > 2 && this.physics.standingOn !== c.thing && (hit.get(hero) ?? -1e9) <= this.tick - 36
+            && overlap({ l: c.box.l - 4, t: c.box.t - 4, r: c.box.r + 4, b: c.box.b + 4 }, hero.bodyRect()) ? this.physics.impact(c, hero.body) : 0;
+        if (onHero) {
+          hit.set(hero, this.tick);
+          this.hurtHero(onHero, { x: c.thing.last.x - Math.sign(c.vx || 1) }, {}, Math.min(320, 120 + Math.abs(c.vx)));
+          this.events.push({ type: 'crush', x: hero.body.x, y: hero.body.y - hero.body.h });
+        }
         for (const enemy of this.enemies) {
-          if (enemy.dead || (hit.get(enemy) ?? -1e9) > this.tick - 36 || !overlap(c.box, enemy.bodyRect())) continue;
+          if (enemy.dead || (hit.get(enemy) ?? -1e9) > this.tick - 36 || !overlap(c.box, enemy.bodyRect()) ) continue;
+          const damage = this.physics.impact(c, enemy.body);
+          if (!damage) continue;
           hit.set(enemy, this.tick);
-          this.hurtEnemy(enemy, c.damage, { x: c.thing.last.x - Math.sign(c.thing.vx || 1) });
+          this.hurtEnemy(enemy, damage, { x: c.thing.last.x - Math.sign(c.vx || 1) });
           this.events.push({ type: 'crush', x: enemy.body.x, y: enemy.body.y - enemy.body.h });
         }
       }

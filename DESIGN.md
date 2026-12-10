@@ -583,9 +583,12 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 | The hero in water | See below. |
 | Shots | A bolt, arrow or stone from either side stops at a physical thing (its real, tilted shape) and knocks it: 0.05 kg·m/s for each point of damage, 1.5 at most, applied where it hit. A hero's shot still breaks a breakable thing first. A shot that goes over or under a thing is not stopped. |
 | Bursts | A burst from the ground throws the things standing in it upwards and outwards. |
-| Enemies walking | A thing beside an enemy is a wall to it: enemies do not shove things. A patrol turns round; a chaser waits behind it. Enemies stand on a thing's flat top as the hero does. |
+| Enemies walking | A thing beside an enemy is a wall to it: enemies do not shove things. A patrol turns round. A chaser hops onto or over anything up to 80 px high, and steps down off it (a crate's edge is not a ledge to it); behind anything taller it waits. Enemies stand on a thing's flat top as the hero does, are carried by it, and weigh on it. |
 | Enemies seeing | A thing on the line between an enemy's eye and the hero hides the hero, as a wall does (checked every 8 px, so a narrow crate counts). |
-| Crushing | A thing moving at 4 m/s (192 px/s) or more that overlaps an enemy hurts it: its mass (kg) × its speed (m/s) × 3, at most once every 0.6 s for each thing and enemy. A `crush` event is sent. A crate pushed off a ledge two tiles up does this. |
+| Crushing | A thing that overlaps the hero or an enemy and is closing on it at 4 m/s (192 px/s) or more hurts it: 3.5 × √mass (kg) × closing speed (m/s), 80 at most, at most once every 0.6 s for each pair. Speed is the faster of now and one step ago, because a thing that has just landed on the hero has already been stopped by the hero's mirror. A wooden crate (0.28 kg) off a ledge two tiles up does about 16; a stone one about 35. A thing the hero shoved in the last two seconds, or is standing on, does not hurt the hero. A `crush` event is sent. |
+| The hero is moved | A thing that runs into the hero's side slides the hero along, if there is room: by its speed × 0.25 s × its share of the two masses, spread over a few steps. A light crate moves the hero a few pixels; a stone block more. |
+| Melee swings | A hero's or an enemy's swing breaks a breakable thing in its box, and knocks one that does not break forwards and a little up. So an enemy can cut its way through cover. |
+| Enemies in water | Enemies do not swim. In water over 55% of their height they sink (200 px/s at most) and walk along the bottom at 0.6 of their speed; up to that they wade at 0.8. Hovering enemies ignore water. |
 | Breaking | A breakable thing leaves the engine as soon as it starts to break, so it stops blocking at once. |
 | Water | A pool is the engine's still water: things lighter than water float with their density's share under the surface, heavier things sink. A thing dropping in reports a `splash` event. |
 
@@ -615,9 +618,9 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 
 - The hero cannot drown, has no swimming art, and flies through water as through air. Abilities work under water as they do on land.
 - A swimmer cannot push a floating thing that is against a bank; it has to leap over it.
-- Enemies are not floated or slowed by water, do not press down on what they stand on, and cannot push or break things. Their melee swings pass through things.
-- A hero's melee swing breaks a breakable thing but does not knock an unbreakable one.
-- Nothing pushes or crushes the hero: a falling crate lands on it and stops; it does not hurt or move it.
+- Enemies do not shove things, and do not drown or float.
+- A chaser cannot get past a thing taller than 80 px that does not break.
+- A thing resting on the hero's head stays there until the hero moves; a slow thing cannot pin or squash the hero.
 - Only boxes. A barrel is a box the size of its art, so it does not roll.
 - Only still water. The engine also has loose water, fire, wind, magnets, ropes, springs, gears and switches; none is wired in.
 - The engine simulates every thing in the level all the time. Long levels will need far-off things put to sleep.
@@ -1133,6 +1136,8 @@ Tested in `tests.html` (15 tests): a level without `physics` is untouched; tiles
 
 **Third step, enemies and shots** (7 more tests): an enemy shot stops at a crate, knocks it and spares the hero behind; a shot over a crate carries on; a hero shot breaks a physical crate, stops there, and the crate leaves the engine; a patrolling enemy turns round at a crate without entering or moving it; a crate hides the hero from an enemy; a crate dropped three tiles onto an enemy hurts it once, and one at rest does not; a burst throws a crate into the air. "The weighing room" now has a skeleton knight below the ledge and a lich at the far end. Played: crates pushed off the ledge landed on the knight and its health bar went down. The lich's shots against cover were not reached in play.
 
+**Fourth step, the limits of the third** (10 more tests): a crate falling on the hero hurts it once; one it is shoving, standing on, or has just pushed over an edge does not; a crate knocked into the hero's side moves the hero; stone hurts more than wood, steel more than stone and never over 80; a crate flying away from an enemy does not hurt it; a chasing enemy hops over a crate; an enemy's swing breaks a crate; an enemy on a floating crate weighs it down; an enemy in deep water sinks and walks the bottom at 0.6 speed. Played: "The weighing room" and an ordinary level run with no errors; none of these was picked out by eye in play.
+
 Also played in the real game with the Water Mage: up the stairs, both crates shoved off the ledge, on into the pit, where they float.
 
 ### 16.6 Bosses
@@ -1169,7 +1174,7 @@ Three small levels, `levels/arena-dragon.json`, `arena-fenrir.json` and `arena-m
 
 ## 17. Open items
 
-0. **Physics**: the "not yet" list in §7.1, first among them things pushing and hurting the hero, and enemies in water.
+0. **Physics**: the "not yet" list in §7.1, first among them barrels that roll, and the engine's other parts (loose water, fire, wind, ropes, switches).
 
 1. **Box review**: the drafted collision and hit boxes need checking in the viewer. **Low-passage tiles** need drawing (a 40 px gap). NPC, audio and level catalogs do not exist yet.
 2. **Cards**: the first card PNGs, and the rectangle of the common information area.
