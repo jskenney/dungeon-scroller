@@ -30,11 +30,14 @@ export class Projectile {
     // Strike first: a crate is both a target and an obstacle, and should break.
     const hitArea = { l: this.x - this.radius, t: this.y - this.radius, r: this.x + this.radius, b: this.y + this.radius };
     const before = this.struck.size;
+    // A physical thing in the way (found before the strike, which may break it) stops the shot and is knocked by it.
+    const thing = world.physics?.thingAt(this.x, this.y, r) ?? null;
     world.strike(this, hitArea, this.struck);
+    if (thing) world.physics.knock(thing, this.x, this.y, this.vx, this.vy, this.damage ?? 0);
     // Each thing struck gets the impact picture; a piercing shot carries on.
     if (this.struck.size > before) this.impact(world);
     if (this.struck.size && !this.pierce) { this.gone = true; return; }
-    const blocked = level.rectsIn(this.x - r, this.y - r, this.x + r, this.y + r).some(q => q.kind === 'solid')
+    const blocked = (thing && !thing.object.gone && thing.object.thing === thing) || level.rectsIn(this.x - r, this.y - r, this.x + r, this.y + r).some(q => q.kind === 'solid')
       || level.slopesIn(this.x, this.y, this.x, this.y).some(s => this.y > slopeSurface(s, this.x));
     if (blocked) this.impact(world);
     // Running out of range is not a hit: the shot simply ends.
@@ -63,7 +66,11 @@ export class Eruption {
     this.age += dt;
     if (!this.burst && this.age >= this.delay) {
       this.burst = true;
-      world.strike(this, { l: this.x - this.radius, t: this.y - 110, r: this.x + this.radius, b: this.y + 8 }, new Set());
+      const area = { l: this.x - this.radius, t: this.y - 110, r: this.x + this.radius, b: this.y + 8 };
+      // A burst from the ground throws what is standing in it upwards and outwards.
+      const tossed = world.physics?.thingsIn(area) ?? [];
+      world.strike(this, area, new Set());
+      for (const thing of tossed) world.physics.knock(thing, thing.last.x, thing.last.y, (thing.last.x - this.x) / this.radius, -1.5, (this.damage ?? 0) * 1.5);
     }
     if (this.age > this.delay + 0.35) this.gone = true;
   }

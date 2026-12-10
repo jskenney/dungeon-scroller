@@ -1784,3 +1784,98 @@ tests.push(
     assert(hero.body.x > 8 * TILE && hero.body.grounded && near(hero.body.y, 3 * TILE, 1), `the hero did not get out (x ${hero.body.x.toFixed(0)}, y ${hero.body.y.toFixed(0)})`);
   }],
 );
+
+// ------------------------------------------- enemies and shots meet physical things
+import { Projectile, Eruption } from '../sim/projectile.js';
+
+/** A flat room with physics, physical crates by [col, row, extra] and stand-in enemies by column. */
+function yard(crates, enemyCols = [], ai = {}) {
+  const level = mapLevel(['S...............', '................', '................', '................', '################']);
+  level.doc.physics = {};
+  level.doc.entities = [
+    ...crates.map(([col, row, extra]) => ({ type: 'object', id: 'crate', col, row, physical: true, ...extra })),
+    ...enemyCols.map(col => ({ type: 'enemy', id: 'dummy', col, row: 3 })),
+  ];
+  const world = new World(level, fighter(), QUIET, { ...OBJECTS, 'enemy/dummy': fakeEnemy(ai) });
+  world.hero.placeAt(1 * TILE, 4 * TILE);
+  runWorld(world, {}, 40);
+  return world;
+}
+const shot = (world, team, x, y, vx, extra = {}) => { const p = new Projectile({ team, x, y, vx, vy: 0, range: 2000, damage: 10, ...extra }); world.projectiles.push(p); return p; };
+
+tests.push(
+  ['an enemy shot stops at a crate, knocks it along, and does not reach the hero behind it', () => {
+    const world = yard([[4, 3]]), crate = crateOf(world), hero = world.hero, from = crate.x, hp = hero.hp;
+    const p = shot(world, 'enemy', 10 * TILE, 4 * TILE - 30, -500);
+    let impacts = 0;
+    runWorld(world, {}, 90, w => { impacts += w.events.filter(e => e.type === 'impact').length; w.events.length = 0; });
+    assert(p.gone && p.x > crate.x, `the shot was not stopped at the crate (x ${p.x.toFixed(0)}, crate ${crate.x.toFixed(0)})`);
+    assert(impacts === 1, `expected one impact, got ${impacts}`);
+    assert(hero.hp === hp, 'the hero behind the crate was hurt');
+    assert(crate.x < from - 2, `the crate was not knocked along (${from.toFixed(1)} → ${crate.x.toFixed(1)})`);
+    assert(!crate.gone && crate.state !== 'vanishing', 'an enemy shot broke the crate');
+  }],
+  ['a shot that goes over a crate is not stopped by it', () => {
+    const world = yard([[4, 3]]), hero = world.hero;
+    hero.placeAt(2 * TILE, 4 * TILE);
+    const top = crateOf(world).rect().t;
+    const p = shot(world, 'enemy', 10 * TILE, top - 8, -500);
+    runWorld(world, {}, 130);
+    assert(top - 8 > 4 * TILE - hero.body.h + 6, 'the test is wrong: the shot goes over the hero too');
+    assert(p.gone && p.x < crateOf(world).rect().l - 40, `the shot over the crate did not carry on past it (ended at x ${p.x.toFixed(0)})`);
+  }],
+  ['a hero shot breaks a physical crate and stops there', () => {
+    const world = yard([[4, 3]], [8]), crate = crateOf(world), enemy = world.enemies[0];
+    const p = shot(world, 'hero', 2 * TILE, 4 * TILE - 15, 500);
+    runWorld(world, {}, 60);
+    assert(p.gone && crate.state !== 'idle', `the crate was not broken (shot at x ${p.x.toFixed(0)}, crate ${crate.x.toFixed(0)}, ${crate.state})`);
+    assert(enemy.hp === 30, 'the shot went through the crate to the enemy');
+    assert(world.physics.things.size === 0, 'the broken crate is still in the physics');
+  }],
+  ['a patrolling enemy turns round at a crate, and does not walk through it or shove it', () => {
+    const world = yard([[7, 3]], [10]), crate = crateOf(world), enemy = world.enemies[0], from = crate.x;
+    world.hero.placeAt(1 * TILE, 1 * TILE);       // out of the way, in the air above the start
+    let least = Infinity, turned = false, facing = enemy.facing;
+    runWorld(world, {}, 900, () => { least = Math.min(least, enemy.body.x); if (enemy.facing !== facing) { turned = true; facing = enemy.facing; } world.hero.placeAt(1 * TILE, 1 * TILE); });
+    assert(least > crate.rect().r - 2, `the enemy got into or past the crate (as far as x ${least.toFixed(0)}, crate's side ${crate.rect().r.toFixed(0)})`);
+    assert(least < crate.rect().r + 30, `the enemy never reached the crate (${least.toFixed(0)})`);
+    assert(turned, 'the enemy never turned round');
+    assert(near(crate.x, from, 1), `the enemy shoved the crate (${from.toFixed(1)} → ${crate.x.toFixed(1)})`);
+  }],
+  ['an enemy cannot see a hero who is behind a crate', () => {
+    // The stand-in crate is only 30 px high, so it has to be close to the enemy's eye to hide anything.
+    const world = yard([[7, 3]], [8]), enemy = world.enemies[0], hero = world.hero;
+    hero.placeAt(4 * TILE, 4 * TILE);
+    const crate = crateOf(world);
+    enemy.body.x = crate.rect().r + 20; enemy.body.h = 36;
+    assert(crate.rect().t < 4 * TILE - enemy.body.h * 0.7 - 2, 'the test is wrong: the crate is too low to hide behind');
+    assert(!enemy.canSee(world.level, hero, world.physics), 'the enemy saw through the crate');
+    assert(enemy.canSee(world.level, hero, null), 'the test is wrong: the enemy cannot see the hero even without the crate');
+    world.physics.remove(crate);
+    assert(enemy.canSee(world.level, hero, world.physics), 'the enemy cannot see once the crate is gone');
+  }],
+  ['a crate dropped on an enemy hurts it, once; one set down gently does not', () => {
+    const build = (row) => {
+      const level = mapLevel(['S...............', '................', '................', '................', '################']);
+      level.doc.physics = {};
+      level.doc.entities = [{ type: 'object', id: 'crate', col: 8, row, physical: true }, { type: 'enemy', id: 'dummy', col: 8, row: 3 }];
+      // An enemy that stands where it is put.
+      const world = new World(level, fighter(), QUIET, { ...OBJECTS, 'enemy/dummy': fakeEnemy({}, { stats: { hp: 30, speed: 0, touchDamage: 4, score: 10 } }) });
+      let crushes = 0;
+      runWorld(world, {}, 120, w => { crushes += w.events.filter(e => e.type === 'crush').length; w.events.length = 0; w.hero.placeAt(1 * TILE, 1 * TILE); });
+      return { enemy: world.enemies[0], crushes };
+    };
+    const high = build(0);
+    assert(high.crushes === 1, `expected one crush from a crate dropped three tiles, got ${high.crushes}`);
+    assert(high.enemy.hp < 30 && high.enemy.hp > 0, `expected the enemy hurt but alive, hp ${high.enemy.hp}`);
+    const low = build(3);
+    assert(low.crushes === 0 && low.enemy.hp === 30, `a crate set down on an enemy hurt it (hp ${low.enemy.hp})`);
+  }],
+  ['a burst from the ground throws a crate into the air', () => {
+    const world = yard([[6, 3]]), crate = crateOf(world), rest = crate.y;
+    world.projectiles.push(new Eruption({ team: 'enemy', x: crate.x + 10, y: 4 * TILE, damage: 10, delay: 0.1 }));
+    let highest = rest;
+    runWorld(world, {}, 90, () => { highest = Math.min(highest, crate.y); });
+    assert(highest < rest - 20, `the crate was not thrown up (rose ${(rest - highest).toFixed(0)} px)`);
+  }],
+);

@@ -55,11 +55,13 @@ export class Enemy extends Actor {
   }
 
   /** Is the way to the hero clear of walls? */
-  canSee(level, hero) {
+  canSee(level, hero, physics = null) {
     const b = this.body, h = hero.body;
     const dx = h.x - b.x, dy = h.y - b.y;
     if (Math.abs(dx) > this.ai.sight || Math.abs(dy) > 240) return false;
     const y0 = b.y - b.h * 0.7, y1 = h.y - h.h * 0.6, steps = Math.ceil(Math.abs(dx) / 40);
+    // A crate or a block hides the hero as a wall does.
+    if (physics?.blocksLine(b.x, y0, h.x, y1)) return false;
     for (let i = 1; i < steps; i++) {
       const x = b.x + dx * (i / steps), y = y0 + (y1 - y0) * (i / steps);
       if (level.rectsIn(x - 1, y - 1, x + 1, y + 1).some(r => r.kind === 'solid')) return false;
@@ -188,7 +190,7 @@ export class Enemy extends Actor {
       }
     } else {
       // ---- decide what to do
-      const sees = !hero.dead && this.canSee(level, hero);
+      const sees = !hero.dead && this.canSee(level, hero, world.physics);
       if (sees && this.alert <= 0) world.events.push({ type: 'alert', actor: this, x: b.x, y: b.y });
       if (sees) this.alert = 3;
       const aware = !hero.dead && this.alert > 0;
@@ -244,8 +246,11 @@ export class Enemy extends Actor {
     } else {
       b.vy = Math.min(this.maxFall, b.vy + this.gravity * dt);
     }
+    // A crate or a block in the way is a wall: enemies do not shove things.
+    const barred = !this.dead && (world.physics?.inTheWay(b, Math.sign(b.vx)) ?? false);
+    if (barred) b.vx = 0;
     const moved = moveBody(level, b, dt);
-    if (moved.hitWall && this.state === 'patrol' && !this.action) this.facing = -this.facing;
+    if ((moved.hitWall || barred) && this.state === 'patrol' && !this.action) this.facing = -this.facing;
     if (b.y - b.h > level.height + 200) this.gone = true;        // fell out of the level
 
     // ---- pose

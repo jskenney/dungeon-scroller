@@ -581,6 +581,12 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 | Standing on things | Each thing lying square offers its top to our own collision as a one-way platform, so the hero lands and stands on it by the ordinary rules, and is carried when it moves. A tilted thing has no top to stand on. |
 | The hero's weight | The mirror stops 6 px above the feet so that it never rests on what the hero stands on; instead the hero's weight is applied as a force at the feet. That is what sinks a floating crate under a hero. |
 | The hero in water | See below. |
+| Shots | A bolt, arrow or stone from either side stops at a physical thing (its real, tilted shape) and knocks it: 0.05 kg·m/s for each point of damage, 1.5 at most, applied where it hit. A hero's shot still breaks a breakable thing first. A shot that goes over or under a thing is not stopped. |
+| Bursts | A burst from the ground throws the things standing in it upwards and outwards. |
+| Enemies walking | A thing beside an enemy is a wall to it: enemies do not shove things. A patrol turns round; a chaser waits behind it. Enemies stand on a thing's flat top as the hero does. |
+| Enemies seeing | A thing on the line between an enemy's eye and the hero hides the hero, as a wall does (checked every 8 px, so a narrow crate counts). |
+| Crushing | A thing moving at 4 m/s (192 px/s) or more that overlaps an enemy hurts it: its mass (kg) × its speed (m/s) × 3, at most once every 0.6 s for each thing and enemy. A `crush` event is sent. A crate pushed off a ledge two tiles up does this. |
+| Breaking | A breakable thing leaves the engine as soon as it starts to break, so it stops blocking at once. |
 | Water | A pool is the engine's still water: things lighter than water float with their density's share under the surface, heavier things sink. A thing dropping in reports a `splash` event. |
 
 **The hero in water.** How much of the hero's box is under a pool's surface decides what it does. The rules are the hero's own (`hero.js`); the bridge only answers "how deep" (`waterOn`).
@@ -609,8 +615,9 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 
 - The hero cannot drown, has no swimming art, and flies through water as through air. Abilities work under water as they do on land.
 - A swimmer cannot push a floating thing that is against a bank; it has to leap over it.
-- Enemies and projectiles ignore physical things, except that a hero's attack breaks a breakable one.
-- Nothing pushes the hero: a falling crate lands on it and stops; it does not hurt or move it.
+- Enemies are not floated or slowed by water, do not press down on what they stand on, and cannot push or break things. Their melee swings pass through things.
+- A hero's melee swing breaks a breakable thing but does not knock an unbreakable one.
+- Nothing pushes or crushes the hero: a falling crate lands on it and stops; it does not hurt or move it.
 - Only boxes. A barrel is a box the size of its art, so it does not roll.
 - Only still water. The engine also has loose water, fire, wind, magnets, ropes, springs, gears and switches; none is wired in.
 - The engine simulates every thing in the level all the time. Long levels will need far-off things put to sleep.
@@ -1124,6 +1131,8 @@ Tested in `tests.html` (15 tests): a level without `physics` is untouched; tiles
 
 **Second step, the hero in water** (8 more tests): a hero dropped in splashes once, goes under, and floats with its head out; swimming is slower than wading, and wading than walking; down dives to the bottom and letting go floats back up; jump under water is a stroke; a jump from the surface gets out onto the bank, also with a floating crate in the way, which a swimmer cannot push through the bank; knee-deep water does not change a jump; a level without physics is untouched. Also played in "The weighing room": floating, diving and leaping out past three crates.
 
+**Third step, enemies and shots** (7 more tests): an enemy shot stops at a crate, knocks it and spares the hero behind; a shot over a crate carries on; a hero shot breaks a physical crate, stops there, and the crate leaves the engine; a patrolling enemy turns round at a crate without entering or moving it; a crate hides the hero from an enemy; a crate dropped three tiles onto an enemy hurts it once, and one at rest does not; a burst throws a crate into the air. "The weighing room" now has a skeleton knight below the ledge and a lich at the far end. Played: crates pushed off the ledge landed on the knight and its health bar went down. The lich's shots against cover were not reached in play.
+
 Also played in the real game with the Water Mage: up the stairs, both crates shoved off the ledge, on into the pit, where they float.
 
 ### 16.6 Bosses
@@ -1160,7 +1169,7 @@ Three small levels, `levels/arena-dragon.json`, `arena-fenrir.json` and `arena-m
 
 ## 17. Open items
 
-0. **Physics**: the "not yet" list in §7.1, first among them enemies and projectiles meeting physical things.
+0. **Physics**: the "not yet" list in §7.1, first among them things pushing and hurting the hero, and enemies in water.
 
 1. **Box review**: the drafted collision and hit boxes need checking in the viewer. **Low-passage tiles** need drawing (a 40 px gap). NPC, audio and level catalogs do not exist yet.
 2. **Cards**: the first card PNGs, and the rectangle of the common information area.

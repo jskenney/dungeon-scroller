@@ -14,6 +14,8 @@
 //   - Each object's top is offered back to the game as a one-way platform, so the
 //     hero can land and stand on it, and is carried when it moves.
 //   - A hero standing on something presses down on it with the hero's weight.
+//   - Shots stop at an object and knock it. Enemies cannot walk or see through
+//     one, and one that lands on an enemy fast enough hurts it.
 //
 // Pure simulation: no drawing, no DOM.
 
@@ -39,6 +41,12 @@ const EASY_PUSH = 0.6;
 const FLAT = 0.3;
 /** How far a hero's feet may be below a thing's top and still count as standing on it, not beside it (px). */
 const ON_TOP = 8;
+/** A shot's knock on a thing, in kg·m/s for each point of damage, and the most one shot can give. */
+const KNOCK = 0.05;
+const KNOCK_MOST = 1.5;
+/** A thing going faster than this (m/s) hurts an enemy it lands on or runs into; the damage is its mass (kg) × its speed (m/s) × CRUSH. */
+const CRUSH_SPEED = 4;
+const CRUSH = 3;
 
 export class PhysicsBridge {
   /**
@@ -65,6 +73,71 @@ export class PhysicsBridge {
     this.standingOn = null;
     /** What happened this step, for sounds and effects: {type: 'splash', x, y}. */
     this.events = [];
+    /** Knocks waiting for the next step: {id, jx, jy, x, y} in the engine's units. */
+    this.knocks = [];
+  }
+
+  /**
+   * The thing that a spot is inside, or within `r` px of, if there is one. Goes by the thing's
+   * real, tilted shape.
+   */
+  thingAt(x, y, r = 0) {
+    for (const thing of this.things.values()) {
+      const dx = x - thing.last.x, dy = y - thing.last.y;
+      const c = Math.cos(thing.angle), n = Math.sin(thing.angle);
+      if (Math.abs(dx * c + dy * n) <= thing.hw + r && Math.abs(-dx * n + dy * c) <= thing.hh + r) return thing;
+    }
+    return null;
+  }
+
+  /** Is there a thing anywhere on the straight line between two spots? Looked at every 8 px, so that nothing as wide as that is missed. */
+  blocksLine(x0, y0, x1, y1) {
+    if (!this.things.size) return false;
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 8));
+    for (let i = 1; i < n; i++) if (this.thingAt(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)) return true;
+    return false;
+  }
+
+  /** Every thing whose bounds reach into a rectangle. */
+  thingsIn(area) {
+    return [...this.things.values()].filter(t => t.box && t.box.l < area.r && t.box.r > area.l && t.box.t < area.b && t.box.b > area.t);
+  }
+
+  /**
+   * Knock a thing: a shot or a burst hits it at (x, y), going the way of (dirX, dirY), with this
+   * much damage behind it. It is felt at the next step.
+   */
+  knock(thing, x, y, dirX, dirY, damage) {
+    const len = Math.hypot(dirX, dirY) || 1, j = Math.min(KNOCK_MOST, KNOCK * damage);
+    this.knocks.push({ id: thing.id, jx: j * dirX / len, jy: -j * dirY / len, x: mx(x), y: my(y) });
+  }
+
+  /**
+   * Is there a thing in the way of a walker going this way? Enemies do not shove things: a thing
+   * beside one is a wall to it.
+   */
+  inTheWay(body, dir) {
+    if (!dir) return false;
+    const lead = body.x + dir * body.w / 2;
+    for (const thing of this.things.values()) {
+      const r = thing.box;
+      if (!r || body.y <= r.t + ON_TOP || body.y - body.h >= r.b) continue;
+      const gap = ((dir > 0 ? r.l : r.r) - lead) * dir;
+      if (gap <= 3 && gap > -Math.min(thing.hw, body.w / 2)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Things moving fast enough to hurt, with how hard each would hit: [{thing, damage, box}].
+   */
+  crushers() {
+    const out = [];
+    for (const thing of this.things.values()) {
+      const speed = Math.hypot(thing.vx, thing.vy) / PX_PER_M;
+      if (thing.box && speed >= CRUSH_SPEED) out.push({ thing, box: thing.box, damage: Math.round(thing.mass * speed * CRUSH) });
+    }
+    return out;
   }
 
   /** Hand an object over to the engine. Its box in data/objects.json is its shape. */
@@ -74,7 +147,7 @@ export class PhysicsBridge {
     this.engine.add({ id, kind: 'dynamic', material, shapes: [box(r)], pose: centre(r) });
     // The object's pivot is the middle of its foot; remember where that is from the middle of the box.
     const thing = { id, object, hw: (r.r - r.l) / 2, hh: (r.b - r.t) / 2, pivot: { x: object.x - (r.l + r.r) / 2, y: object.y - (r.t + r.b) / 2 },
-      top: null, dx: 0, dy: 0, last: { x: (r.l + r.r) / 2, y: (r.t + r.b) / 2 }, pushed: 0, stuck: 0, mass: 0 };
+      top: null, box: null, angle: 0, vx: 0, vy: 0, dx: 0, dy: 0, last: { x: (r.l + r.r) / 2, y: (r.t + r.b) / 2 }, pushed: 0, stuck: 0, mass: 0 };
     object.thing = thing;
     object.angle = 0;
     this.things.set(id, thing);
@@ -180,6 +253,10 @@ export class PhysicsBridge {
       this.engine.push(stood.id, 0, -weight, { x: mx(b.x), y: my(b.y) });
     }
 
+    // ---- knocks from shots and bursts since the last step, as the force that gives that impulse in one step
+    for (const k of this.knocks) this.engine.push(k.id, k.jx / dt, k.jy / dt, { x: k.x, y: k.y });
+    this.knocks.length = 0;
+
     this.engine.step(dt);
 
     // ---- bring the objects back
@@ -252,6 +329,8 @@ export class PhysicsBridge {
     thing.dx = x - thing.last.x; thing.dy = y - thing.last.y;
     thing.last = { x, y };
     thing.mass = s.mass;
+    thing.angle = angle;
+    thing.vx = px(s.vx); thing.vy = -px(s.vy);
     const object = thing.object;
     const c = Math.cos(angle), n = Math.sin(angle);
     object.x = x + thing.pivot.x * c - thing.pivot.y * n;
@@ -261,7 +340,7 @@ export class PhysicsBridge {
     // A flat top to stand on, when it is lying square (on any of its four sides).
     const quarter = Math.round(angle / (Math.PI / 2));
     const tilt = Math.abs(angle - quarter * Math.PI / 2);
-    const r = this.bounds(thing, s);
+    const r = thing.box = this.bounds(thing, s);
     if (tilt < FLAT) {
       const top = { l: r.l, t: r.t, r: r.r, b: r.t + 12, kind: 'platform' };
       if (thing.top) Object.assign(thing.top, top);

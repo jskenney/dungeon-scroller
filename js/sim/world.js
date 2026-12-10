@@ -408,7 +408,7 @@ export class World {
     this.events.push(...hero.events.splice(0));
     if (this.physics) {
       // A thing that is breaking up or has gone is no longer the physics' to move.
-      for (const object of this.objects) if (object.thing && (object.gone || object.state === 'vanishing')) this.physics.remove(object);
+      for (const object of this.objects) if (object.thing && (object.gone || object.state === 'vanishing' || (object.state === 'using' && object.g.behaviour === 'breakable'))) this.physics.remove(object);
       this.physics.step(hero, dt);
       this.events.push(...this.physics.events);
     }
@@ -417,6 +417,18 @@ export class World {
     for (const enemy of this.enemies) {
       if (Math.abs(enemy.body.x - hero.body.x) > WAKE_DISTANCE && !enemy.dead && !enemy.boss) continue;
       enemy.update(this, dt);
+    }
+    // A thing that lands on an enemy, or is flung into one, hurts it: the heavier and faster, the more.
+    if (this.physics) {
+      for (const c of this.physics.crushers()) {
+        const hit = c.thing.hit ??= new Map();
+        for (const enemy of this.enemies) {
+          if (enemy.dead || (hit.get(enemy) ?? -1e9) > this.tick - 36 || !overlap(c.box, enemy.bodyRect())) continue;
+          hit.set(enemy, this.tick);
+          this.hurtEnemy(enemy, c.damage, { x: c.thing.last.x - Math.sign(c.thing.vx || 1) });
+          this.events.push({ type: 'crush', x: enemy.body.x, y: enemy.body.y - enemy.body.h });
+        }
+      }
     }
     for (const p of this.projectiles) p.update(this, dt);
 

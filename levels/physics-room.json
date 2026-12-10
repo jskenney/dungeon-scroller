@@ -83,6 +83,18 @@
       "material": "stone"
     },
     {
+      "type": "enemy",
+      "id": "skeleton_knight",
+      "col": 11,
+      "row": 8
+    },
+    {
+      "type": "enemy",
+      "id": "lich",
+      "col": 26,
+      "row": 8
+    },
+    {
       "type": "object",
       "id": "gold_coin",
       "col": 11,
