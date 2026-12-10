@@ -144,6 +144,30 @@
       "id": "dungeon_relic",
       "col": 27,
       "row": 8
+    },
+    {
+      "type": "object",
+      "id": "wooden_crate",
+      "col": 26,
+      "row": 6,
+      "physical": true,
+      "material": "stone",
+      "name": "weight",
+      "pulley": {
+        "with": "load",
+        "wheel": {
+          "col": 27,
+          "row": 5
+        }
+      }
+    },
+    {
+      "type": "object",
+      "id": "wooden_crate",
+      "col": 28,
+      "row": 8,
+      "physical": true,
+      "name": "load"
     }
   ],
   "music": null,

@@ -82,6 +82,8 @@ const SLAB = 14;
 const BELT_SPEED = 3 * PX_PER_M;
 /** How fast a hero leaves a trampoline (px/s upwards), and a lift's speed if the level gives none (px/s). */
 export const BOUNCE = 1100;
+/** How fast a launcher throws (px/s). */
+const LAUNCH = 1300;
 const LIFT_SPEED = 80;
 /** How near a rope a hero has to be to take hold of it (px). */
 const ROPE_REACH = 16;
@@ -196,6 +198,16 @@ export class PhysicsBridge {
       level.dynamic.push({ ...rect, kind: 'solid' });
       return { rect };
     });
+    // ---- launchers: a pad on the floor of its tile that throws whatever lands on it, up or up and to one side
+    /** Launchers: {rect, dir: 'up' | 'left' | 'right'} in pixels. */
+    this.launchers = (settings.launchers ?? []).map((l, i) => {
+      const rect = slab(l.col, l.row, l.cols ?? 1, false), dir = l.dir === 'left' || l.dir === 'right' ? l.dir : 'up';
+      // The engine's launcher kicks along one arrow; a sideways one is turned to point up and across.
+      const c = centre(rect);
+      doc.bodies.push({ id: `@launch${i}`, kind: 'fixed', material: 'steel', shapes: [box(rect)], pose: { ...c, angle: dir === 'up' ? 0 : dir === 'right' ? -Math.PI / 5 : Math.PI / 5 }, props: { role: 'launcher', dir: 1 } });
+      level.dynamic.push({ ...rect, kind: 'solid' });
+      return { rect, dir };
+    });
     // ---- trapdoors: a slab across the top of its tiles that holds until its signal comes on, then falls
     /** Trapdoors: {id, rect, signal, open, solid, at} in pixels. */
     this.trapdoors = (settings.trapdoors ?? []).map((t, i) => {
@@ -230,6 +242,8 @@ export class PhysicsBridge {
     /** The scene the engine will be made from. The engine is made at `start`, or the first time it is needed, so that the level's things and what they hang from can go in first. */
     this.doc = doc;
     this.started = null;
+    /** Pulleys waiting for the engine to be made: {a, with, top, wheel}. */
+    this.pulleys = [];
     /** Everything alight now, as rectangles in pixels: the fires that are not out, and things that have caught. */
     this.flames = this.fires.map(f => f.rect);
     /** Loose water as the engine has it: the first `count` of x and y, in metres with y up. */
@@ -360,7 +374,8 @@ export class PhysicsBridge {
     for (const c of this.carriers()) {
       const top = c.top;
       if (body.x + body.w / 2 <= top.l || body.x - body.w / 2 >= top.r || Math.abs(body.y - (top.t - c.dy)) > 3) continue;
-      if (c.bouncy) return null;
+      // Thrown, as the hero is, a little less far: the world lets the enemy know.
+      if (c.bouncy) { body.vx = c.bouncy.x * 0.8; body.vy = c.bouncy.y * 0.8; body.grounded = false; return null; }
       const x = body.x + c.dx;
       if (isFree(this.level, x, top.t, body.w, body.h)) body.x = x;
       body.y = top.t;
@@ -380,7 +395,8 @@ export class PhysicsBridge {
     for (const l of this.lifts) yield { top: l.top, dx: l.dx, dy: l.dy, id: l.id };
     for (const g of this.gears) yield { top: g.top, dx: g.dx, dy: 0, id: null };
     for (const c of this.conveyors) yield { top: { l: c.rect.l, r: c.rect.r, t: c.rect.t }, dx: c.dir * BELT_SPEED * this.dt, dy: 0, id: null };
-    for (const t of this.trampolines) yield { top: { l: t.rect.l, r: t.rect.r, t: t.rect.t }, dx: 0, dy: 0, id: null, bouncy: true };
+    for (const t of this.trampolines) yield { top: { l: t.rect.l, r: t.rect.r, t: t.rect.t }, dx: 0, dy: 0, id: null, bouncy: { x: 0, y: -BOUNCE } };
+    for (const l of this.launchers) yield { top: { l: l.rect.l, r: l.rect.r, t: l.rect.t }, dx: 0, dy: 0, id: null, bouncy: l.dir === 'up' ? { x: 0, y: -LAUNCH } : { x: (l.dir === 'right' ? 1 : -1) * LAUNCH * 0.6, y: -LAUNCH * 0.8 } };
   }
 
   /**
@@ -389,7 +405,7 @@ export class PhysicsBridge {
    */
   ropeNear(x, y) {
     for (const thing of this.things.values()) {
-      if (thing.hung?.by !== 'rope') continue;
+      if (!thing.hung) continue;
       const end = this.ropeEnd(thing), h = thing.hung;
       if (y < Math.min(h.y, end.y) || y > Math.max(h.y, end.y)) continue;
       const t = (y - h.y) / ((end.y - h.y) || 1);
@@ -424,6 +440,14 @@ export class PhysicsBridge {
   /** Make the engine. The world calls this once the level's things are in; anything added later goes straight to the engine. */
   start() {
     if (this.started) return;
+    // Pulleys: each end is now known.
+    for (const p of this.pulleys) {
+      const a = this.things.get(p.a), b = [...this.things.values()].find(t => t.object.name === p.with && t !== a);
+      if (!a || !b) { if (a?.hung?.by === 'pulley') a.hung = null; continue; }
+      const bTop = { x: b.last.x, y: b.last.y - b.hh };
+      this.doc.joints.push({ id: `@pulley${p.a}`, type: 'pulley', a: a.id, b: b.id, anchor: [mx(p.top.x), my(p.top.y)], anchorB: [mx(bTop.x), my(bTop.y)], params: { wheel: [mx(p.wheel.x), my(p.wheel.y)] } });
+      b.hung = { by: 'pulley', x: p.wheel.x, y: p.wheel.y, dx: 0, dy: -b.hh };
+    }
     this.started = createPlanckWorld(this.doc);
     this.started.reserve(SPELL_ROOM);
     this.started.magnetism(MAGNET_TIMES);
@@ -443,7 +467,7 @@ export class PhysicsBridge {
    * with `physics.shape: "round"` is a circle instead, and rolls.
    * @param {{by: 'rope'|'spring', col: number, row: number} | null} [hang]  hang it from the underside of a tile (only for things in the level from the start)
    */
-  add(object, material = 'wood', hang = null) {
+  add(object, material = 'wood', hang = null, pulley = null) {
     const r = object.rect();
     const id = `@thing${this.nextId++}`;
     const round = object.g.physics?.shape === 'round', radius = (r.r - r.l + r.b - r.t) / 4;
@@ -458,6 +482,13 @@ export class PhysicsBridge {
         this.doc.joints.push({ id: `@hang${id}`, type: hang.by, a: id, b: null, anchor: [mx(from.x), my(from.y)], anchorB: [mx(to.x), my(to.y)] });
         hung = { by: hang.by, x: to.x, y: to.y, dx: from.x - (r.l + r.r) / 2, dy: from.y - (r.t + r.b) / 2 };
       }
+    }
+    // Over a pulley: joined to another of the level's things, named, by a rope over a wheel in the wall. Made when the engine is.
+    if (!this.started && pulley?.with && pulley.wheel) {
+      const top = { x: (r.l + r.r) / 2, y: round ? (r.t + r.b) / 2 - radius : r.t };
+      const wheel = { x: (pulley.wheel.col + 0.5) * TILE, y: (pulley.wheel.row + 0.5) * TILE };
+      this.pulleys.push({ a: id, with: pulley.with, top, wheel });
+      hung = { by: 'pulley', x: wheel.x, y: wheel.y, dx: 0, dy: top.y - (r.t + r.b) / 2 };
     }
     // The object's pivot is the middle of its foot; remember where that is from the middle of the box.
     const thing = { id, object, round, hung, hw: round ? radius : (r.r - r.l) / 2, hh: round ? radius : (r.b - r.t) / 2, pivot: { x: object.x - (r.l + r.r) / 2, y: object.y - (r.t + r.b) / 2 },
@@ -626,6 +657,13 @@ export class PhysicsBridge {
       thing.burning = thing.object.burning = now;
     }
     this.loose = this.engine.drops();
+    // Fog and smoke drift with the wind and the fans, slowly (a fifth of the air's speed), and do not come back.
+    if (this.windy || this.fans.length) {
+      for (const c of this.clouds) {
+        const a = this.air((c.rect.l + c.rect.r) / 2, (c.rect.t + c.rect.b) / 2), sx = a.x * 0.2 * dt, sy = a.y * 0.2 * dt;
+        c.rect.l += sx; c.rect.r += sx; c.rect.t += sy; c.rect.b += sy;
+      }
+    }
     for (const g of this.gears) { const s = this.engine.get(g.id); if (s) { g.angle = -s.angle; g.spin = -s.omega; g.dx = g.spin * g.r * dt; } }
     // Lifts: where each has got to, and its top moved with it.
     for (const l of this.lifts) {
@@ -704,7 +742,8 @@ export class PhysicsBridge {
 
     // ---- carry the hero on whatever it stands on
     this.standingOn = null;
-    this.bounced = false;
+    /** How a trampoline or launcher under the hero's feet throws it, {x, y} in px/s, or null. */
+    this.bounced = null;
     if (!hero.dead && b.grounded) {
       for (const c of this.carriers()) {
         const top = c.top;
@@ -712,7 +751,7 @@ export class PhysicsBridge {
         if (b.x + b.w / 2 <= top.l || b.x - b.w / 2 >= top.r) continue;
         // It was standing on this top before the top moved.
         if (Math.abs(b.y - (top.t - c.dy)) > 3) continue;
-        if (c.bouncy) { this.bounced = true; break; }
+        if (c.bouncy) { this.bounced = c.bouncy; break; }
         const x = b.x + c.dx;
         if (isFree(this.level, x, top.t, b.w, b.h)) b.x = x;
         b.y = top.t;

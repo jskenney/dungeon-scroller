@@ -33,12 +33,12 @@
     {
       "id": "machine-room",
       "file": "../levels/machine-room.json",
-      "description": "Machines: a plate that opens a gate, a barrel that rolls, a block on a rope and a crate on a spring, a lever that turns on a tap, a plate that must be held down to work a magnet, and a pair of gears."
+      "description": "Machines: a plate that opens a gate, a barrel that rolls, a block on a rope and a crate on a spring, a lever that turns on a tap, a plate that must be held down to work a magnet, a pair of gears, and two crates over a pulley."
     },
     {
       "id": "works",
       "file": "../levels/works.json",
-      "description": "More machines: a conveyor, a trampoline up to a ledge, a lift to a higher one with a trapdoor in it, a bank of fog with a skeleton beyond, a rope to climb, and a heater melting a block of ice."
+      "description": "More machines: a conveyor, a trampoline up to a ledge, a launcher, a lift to a higher one with a trapdoor in it, a bank of fog with a skeleton beyond, a rope to climb, and a heater melting a block of ice."
     },
     {
       "id": "arena-dragon",

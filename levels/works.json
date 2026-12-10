@@ -87,6 +87,13 @@
         "col": 26,
         "row": 8
       }
+    ],
+    "launchers": [
+      {
+        "col": 14,
+        "row": 8,
+        "dir": "up"
+      }
     ]
   },
   "entities": [

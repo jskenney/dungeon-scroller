@@ -14,6 +14,8 @@ const SHOVE = 6;
 const SHOVE_PER_HP = 0.1;
 /** What drowning takes off an enemy every half second. */
 const DROWN_DAMAGE = 5;
+/** How fast an enemy climbs a rope (px/s). */
+const CLIMB = 80;
 /** The fastest an enemy sinks in water (px/s). */
 const SINK_SPEED = 200;
 const HIT_EVENTS = new Set(['melee', 'impact']);
@@ -299,7 +301,20 @@ export class Enemy extends Actor {
       this.drownTick = (this.drownTick ?? 0) + dt;
       if (this.drownTick >= 0.5) { this.drownTick = 0; world.hurtEnemy(this, DROWN_DAMAGE, { x: b.x }); }
     }
-    const moved = moveBody(level, b, dt);
+    // Ropes: a chaser under a hero who is up a rope takes hold of it and climbs after, and lets go when there is nobody up there.
+    const above = this.state === 'chase' && !hero.dead && hero.body.y < b.y - 40 && Math.abs(hero.body.x - b.x) < 40;
+    if (!this.climb && above && world.physics && !this.hover && !this.dead && this.stun <= 0) {
+      const near = world.physics.ropeNear(b.x, b.y - b.h * 0.7);
+      if (near) this.climb = near;
+    }
+    if (this.climb && (!above || this.dead || this.stun > 0)) this.climb = null;
+    const hold = this.climb ? world.physics.onRope(this.climb.thing, this.climb.t, b) : null;
+    if (this.climb && !hold) this.climb = null;
+    if (this.climb) {
+      if (b.y > hero.body.y + 6) this.climb.t = Math.max(0.05, this.climb.t - CLIMB * dt / Math.max(20, hold.length));
+      b.x = hold.x; b.y = hold.y + b.h * 0.7; b.vx = 0; b.vy = 0; b.grounded = false;
+    }
+    const moved = this.climb ? { hitWall: false } : moveBody(level, b, dt);
     if ((moved.hitWall || barred) && this.state === 'patrol' && !this.action) this.facing = -this.facing;
     if (b.y - b.h > level.height + 200) this.gone = true;        // fell out of the level
 

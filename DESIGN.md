@@ -585,7 +585,9 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 - `lifts` are `{ col, row, cols, to: { col, row }, speed, signal }`: a slab across the top of its tiles that travels to the other tile and back for ever (80 px/s unless told), or only while its signal is on. It carries whoever and whatever stands on it.
 - `timers` are `{ seconds, signal }`: the signal comes on for good that long after the level starts.
 - `temperature` is the level's warmth in °F (66 unless told). Ice melts above 32, faster the warmer; `heaters` are `{ col, row, signal }`, which warm what is within 4 m: ice melts faster and things that burn can catch.
-- `fog` and `smoke` are rectangles in tiles. An enemy cannot see a hero through one.
+- `fog` and `smoke` are rectangles in tiles. An enemy cannot see a hero through one. They drift with the wind and the fans at a fifth of the air's speed, and do not come back.
+- `launchers` are `{ col, row, cols, dir }` (`up`, `left` or `right`): a pad on the floor of its tile that throws whoever lands on it at 1300 px/s, straight up (about 350 px) or up and across. A sideways throw carries the hero for 0.45 s before steering takes over.
+- A physical object placed with `"pulley": { "with": "<name>", "wheel": { col, row } }` is joined by a rope over a wheel in the middle of that tile to the physical object placed with `"name": "<name>"`: when one goes down the other goes up.
 - An object placed with `"physical": true` is moved by the engine. Its shape is its `box` from `data/objects.json`; what it is made of comes from the level's `material`, else the catalog's `physics.material`, else wood. The materials are the engine's: wood, stone, steel, rubber, foam, ice, cardboard, glass. Weight, grip, bounce and whether it floats all follow from that.
 - Such an object keeps its other behaviour. A physical crate can still be broken for its loot.
 
@@ -660,7 +662,9 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 
 **Tops that carry.** Besides a level's things, the bridge offers the game's own collision the tops of lifts and gears (one-way platforms) and of conveyors and trampolines (solid). Whoever has any part of their feet on one is carried by however far it moved in the step: a lift by its travel, a gear by its rim's speed, a conveyor by its belt.
 
-**Ropes.** Up, beside a rope that a thing hangs from, takes hold of it. On the rope, up and down climb at 110 px/s between the hook and the thing, the hero's weight is felt at the thing's end, and jump lets go with a hop the way the hero is steering. Being hurt, stunned or killed lets go too.
+**How the parts are drawn.** There is no art for the physics' parts. They are drawn as shapes, and those shapes are shown through a picture with one dot to each art pixel, so they have the same blocky grain as the pixel art round them and no smooth edges. Proper sprites would replace this.
+
+**Ropes.** Up, beside a rope or a spring that a thing hangs from, takes hold of it. The hero can attack from it, with any ability. A chasing enemy under a hero who is up a rope takes hold and climbs after at 80 px/s, and lets go when the hero is no longer above it. On the rope, up and down climb at 110 px/s between the hook and the thing, the hero's weight is felt at the thing's end, and jump lets go with a hop the way the hero is steering. Being hurt, stunned or killed lets go too.
 
 **Signals.** The bridge keeps the four signals: one is on if it has been turned on for good (a lever, or a plate that does not need holding) or a hold plate for it is down now. Each change is passed to the engine, which starts and stops what waits for it. Saved games keep the signals that are on for good.
 
@@ -676,9 +680,9 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 - A swimmer cannot push a floating thing that is against a bank; it has to leap over it.
 - An enemy shoving a thing cannot be seen to lean: it uses its walking frames.
 - Enemies are not pinned or squashed by a thing at rest on them, only hurt by one that lands fast.
-- Not wired in from the engine: launchers, pulleys, rules, and things that break into pieces. Fog and smoke are the game's own and do not drift with the wind as the engine's do.
+- Not wired in from the engine: rules, and things that break into pieces.
 - A round thing has no top to stand on. Things added while playing cannot be hung.
-- A hero on a rope cannot attack, and enemies cannot climb. Springs cannot be climbed. Plates do not feel loose water. Enemies are not thrown by trampolines.
+- Enemies climb ropes only straight up after a hero above them; they do not attack on the way or hang about. Plates do not feel loose water. A pulley's rope cannot be climbed.
 - A water spell does not make a pool to swim in (its water dries up). The lich's bolts and the Death Monarch's have no element: their art is neither fire nor water.
 - The knock strengths, the water in a spell, burn and drowning rates and fan strength are numbers nobody has played.
 - Loose water is small (a level's own is held to 720 drops, under three tiles' worth) and is not saved: a loaded game starts it again where the level put it. Enemies in it behave as in a pool.
@@ -1208,6 +1212,8 @@ Tested in `tests.html` (15 tests): a level without `physics` is untouched; tiles
 **Ninth step, barrels that roll and the engine's other parts** (7 more tests): a round thing rolls on where a box stops, turns as it goes, has no top, and stops a shot; a stone crate on a rope stays up and swings both ways, and one on a spring bounces and settles a little lower; a plate turns its signal on for good, a hold plate only while the hero, a crate or an enemy is on it; one signal starts a fan, a tap and a magnet, which pulls a steel crate and not a wooden one, and they stop when it goes off; a tap left running stops at 750 drops with room for a spell; a lever turns a signal on, a gate waiting for it opens, and a loaded game keeps both; a driven gear turns clockwise, turns the gear it touches the other way, and one waiting for a signal waits. New level `levels/machine-room.json`, "The machine room". Played: the plate was pressed and the hero went on through the gate; the barrel rolled when pushed; the stone crate hung on its rope; the lever started the tap, which filled the pit, where the barrel floated and the hero swam. The magnet, the gears and the crate on a spring were not reached in play.
 
 **Tenth step, the limits of the ninth** (7 more tests): a hero lands on a turning gear and is carried off its edge; takes hold of a rope with up, climbs to the hook and no further, and lets go with jump; a loaded game puts a swinging crate back where it was, still on its rope; a conveyor carries the hero at 144 px/s, and an enemy and a crate with it, and a trampoline throws the hero over 200 px; a trapdoor holds the hero and a crate until its signal and then all three fall; a lift carries the hero up three tiles and comes back, and one that waits for a signal waits; a timer goes off on time, fog hides the hero from an enemy across it and not beside it, and ice melts at room warmth, faster by a heater, and not in a freezing level. New level `levels/works.json`, "The works". Played: the conveyor carried the hero, the trampoline threw it up, the fog bank and the glowing heater were on screen, and the ice by the heater had melted to water. The barrel drawn end-on was looked at in "The machine room". The lift, the trapdoor and the rope were not used in play.
+
+**Eleventh step, what the tenth left** (5 more tests): a launcher throws the hero nearly 300 px up, a sideways one up and two tiles across, and a trampoline throws an enemy; over a pulley a stone crate goes down and a wooden one up by about as much; fog drifts 115 px in two seconds of wind and not at all in still air; a hero on a rope swings and shoots without letting go, and takes hold of a spring; a chasing enemy climbs a rope after the hero and lets go when the hero leaves. The parts' drawing was looked at after the pixel pass: flames, belt and water have stepped edges. Launchers, the pulley and enemies climbing were not seen in play.
 
 Also played in the real game with the Water Mage: up the stairs, both crates shoved off the ledge, on into the pit, where they float.
 

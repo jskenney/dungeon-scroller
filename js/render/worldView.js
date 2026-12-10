@@ -3,7 +3,7 @@
 // and the debug overlay. Reads the simulation;
 // never changes it.
 
-import { Container, Graphics, Sprite, Text } from '../../vendor/pixi.min.mjs';
+import { Container, Graphics, Matrix, RenderTexture, Sprite, Text } from '../../vendor/pixi.min.mjs';
 import { TILE } from '../level/level.js';
 import { clipLength, sampleClip } from '../assets/animation.js';
 import { BOOST_NAMES } from '../ui/hud.js';
@@ -324,11 +324,14 @@ export class WorldView {
   drawElements(physics) {
     if (!this.elements) {
       if (!physics) return;
+      // Drawn as shapes, then shown through a picture one dot to each art pixel, so that they have the same
+      // blocky grain as the pixel art round them instead of smooth edges.
       this.elements = new Graphics();
-      this.stage.world.addChildAt(this.elements, this.stage.world.getChildIndex(this.effects));
+      this.elementsView = new Sprite();
+      this.stage.world.addChildAt(this.elementsView, this.stage.world.getChildIndex(this.effects));
     }
     const g = this.elements.clear();
-    if (!physics) return;
+    if (!physics) { this.elementsView.visible = false; return; }
     const t = this.time;
     // Fans: a grate, with streaks of air running out from it for as far as it blows.
     for (const f of physics.fans) {
@@ -376,6 +379,12 @@ export class WorldView {
       g.rect(r.l + 6, r.t, r.r - r.l - 12, 6).fill({ color: 0xd6453d }).stroke({ color: 0x5a1814, width: 2 });
       g.rect(r.l + 10, r.t + 6, 6, r.b - r.t - 6).fill({ color: 0x4a5560 });
       g.rect(r.r - 16, r.t + 6, 6, r.b - r.t - 6).fill({ color: 0x4a5560 });
+    }
+    // Launchers: a steel pad with an arrow the way it throws.
+    for (const l of physics.launchers) {
+      const r = l.rect, cx = (r.l + r.r) / 2, lean = l.dir === 'right' ? 10 : l.dir === 'left' ? -10 : 0;
+      g.rect(r.l + 4, r.t, r.r - r.l - 8, r.b - r.t).fill({ color: 0x5c6670 }).stroke({ color: 0x1c2228, width: 2 });
+      g.poly([cx - 12, r.t + 11, cx + 12, r.t + 11, cx + lean, r.t + 1]).fill({ color: 0xf2c14e });
     }
     // Lifts: a steel slab.
     for (const l of physics.lifts) g.rect(l.top.l, l.top.t, l.top.r - l.top.l, l.top.b - l.top.t).fill({ color: 0x7b8791 }).stroke({ color: 0x1c2228, width: 2 });
@@ -431,13 +440,14 @@ export class WorldView {
       if (!h) continue;
       const c = Math.cos(thing.angle), n = Math.sin(thing.angle);
       const x = thing.last.x + h.dx * c - h.dy * n, y = thing.last.y + h.dx * n + h.dy * c;
-      if (h.by === 'rope') g.moveTo(h.x, h.y).lineTo(x, y).stroke({ color: 0xb89a6a, width: 3 });
+      if (h.by === 'rope' || h.by === 'pulley') g.moveTo(h.x, h.y).lineTo(x, y).stroke({ color: 0xb89a6a, width: 3 });
       else {
         const len = Math.hypot(x - h.x, y - h.y) || 1, ux = (x - h.x) / len, uy = (y - h.y) / len, coils = 9;
         g.moveTo(h.x, h.y);
         for (let i = 1; i < coils; i++) { const side = (i % 2 ? 1 : -1) * 7; g.lineTo(h.x + ux * len * i / coils - uy * side, h.y + uy * len * i / coils + ux * side); }
         g.lineTo(x, y).stroke({ color: 0xc9d2da, width: 2 });
       }
+      if (h.by === 'pulley') g.circle(h.x, h.y, 12).fill({ color: 0x6b7782 }).stroke({ color: 0x1c2228, width: 2 });
       g.circle(h.x, h.y, 4).fill({ color: 0x1c2228 });
     }
     // Fire: tongues of flame that flicker, over each place alight.
@@ -459,6 +469,22 @@ export class WorldView {
       const fast = Math.min(1, Math.hypot(vx, vy) / 320);
       g.circle(x, y, 6).fill({ color: fast > 0.6 ? 0x9fd0f2 : 0x3f7fc0, alpha: 0.26 });     // faint, because drops overlap, and what is in the water should show through
     });
+    this.pixelate();
+  }
+
+  /** Show the shapes of drawElements as a picture with one dot to each art pixel, covering what the camera sees and a margin round it. */
+  pixelate() {
+    const stage = this.stage, world = stage.world, scale = world.scale.x || 1, screen = stage.app.screen, margin = 48;
+    const left = Math.floor(-world.position.x / scale) - margin, top = Math.floor(-world.position.y / scale) - margin;
+    const w = Math.ceil(screen.width / scale) + margin * 2, h = Math.ceil(screen.height / scale) + margin * 2;
+    if (!this.elementsPicture || this.elementsPicture.width !== w || this.elementsPicture.height !== h) {
+      this.elementsPicture?.destroy(true);
+      this.elementsPicture = RenderTexture.create({ width: w, height: h, resolution: 1, scaleMode: 'nearest', antialias: false });
+      this.elementsView.texture = this.elementsPicture;
+    }
+    stage.app.renderer.render({ container: this.elements, target: this.elementsPicture, clear: true, transform: new Matrix(1, 0, 0, 1, -left, -top) });
+    this.elementsView.position.set(left, top);
+    this.elementsView.visible = true;
   }
 
   /** A gate: the tileset's grate tile if it has one, otherwise drawn bars. A lock is marked in gold. */

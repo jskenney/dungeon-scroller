@@ -200,7 +200,8 @@ export class World {
     if (this.physics && placed.physical) {
       // The physics moves it: it falls, can be pushed and stood on, and floats if it is light enough.
       object.material = materialOf(object, placed);
-      this.physics.add(object, object.material, placed.hang ?? null);
+      object.name = placed.name ?? null;     // for another thing to be joined to it over a pulley
+      this.physics.add(object, object.material, placed.hang ?? null, placed.pulley ?? null);
     } else if (object.g.solid) {
       object.solid = { ...object.rect(), kind: 'solid' };
       this.level.dynamic.push(object.solid);

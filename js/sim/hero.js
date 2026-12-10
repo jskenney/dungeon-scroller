@@ -5,7 +5,7 @@
 //   { dir: -1|0|1, vertical: -1|0|1, run, jumpHeld, jumpPressed, down,
 //     attack1, attack2, attack3, teleport, fly }      (the last six are presses)
 
-import { PIN_WEIGHT, BOUNCE } from './physicsBridge.js';
+import { PIN_WEIGHT } from './physicsBridge.js';
 import { Actor, overlap } from './actor.js';
 import { moveBody, isFree } from './physics.js';
 import { Projectile } from './projectile.js';
@@ -134,7 +134,7 @@ export class Hero extends Actor {
     if (!ability || this.action) return;
     if (this.crouching && !ability.crouch) return;        // only some abilities work from a crouch
     if ((this.cooldowns[slot] ?? 0) > 0) return;
-    if (!this.body.grounded && !ability.air) return;      // a few abilities only work from the ground
+    if (!this.body.grounded && !ability.air && !this.rope) return;      // a few abilities only work from the ground (or a rope)
     if (this.mp < ability.mp) return;
     this.mp -= ability.mp;
     // How fast it plays: the ability's own speed, the hero's, and the site-wide setting multiply together.
@@ -325,10 +325,16 @@ export class Hero extends Actor {
     this.jumpBuffer = intents.jumpPressed ? JUMP_BUFFER : Math.max(0, this.jumpBuffer - dt);
 
     // A trampoline under the feet throws the hero up, higher than a jump.
-    if (world.physics?.bounced && !this.dead && !this.flying) { b.vy = -BOUNCE; b.grounded = false; this.coyote = 0; this.sprung = true; world.physics.bounced = false; this.events.push({ type: 'jump' }); }
+    const thrown = world.physics?.bounced;
+    if (thrown && !this.dead && !this.flying) {
+      b.vy = thrown.y; b.grounded = false; this.coyote = 0; this.sprung = true; world.physics.bounced = null; this.events.push({ type: 'jump' });
+      // Thrown sideways too: the throw carries for a moment before steering takes over again.
+      if (thrown.x) { b.vx = thrown.x; this.flung = 0.45; }
+    }
+    this.flung = Math.max(0, (this.flung ?? 0) - dt);
     // Ropes: up beside one takes hold of it. On a rope, up and down climb, and jump lets go.
     if (this.rope && (this.dead || this.flying || this.teleporting || this.stun > 0)) this.rope = null;
-    if (!this.rope && world.physics && intents.vertical < 0 && !busy && !this.flying && !this.dead && (this.ropeRest ?? 0) <= 0) {
+    if (!this.rope && world.physics && intents.vertical < 0 && !this.flying && !this.dead && (this.ropeRest ?? 0) <= 0) {
       const near = world.physics.ropeNear(b.x, b.y - b.h * 0.7);
       if (near) { this.rope = near; this.crouching = false; this.running = false; }
     }
@@ -386,7 +392,8 @@ export class Hero extends Actor {
       const accel = GROUND_ACCEL * (reeling ? 0.15 : b.grounded ? 1 : move.airControl) * dt;
       // A leap out of the water goes where it is pointed at once, so that something floating in the
       // way, which holds a swimmer back, does not hold back a hero that has risen clear of it.
-      if (this.leaping && !reeling && intents.dir) b.vx = target;
+      if (this.flung > 0) { /* still in the throw */ }
+      else if (this.leaping && !reeling && intents.dir) b.vx = target;
       else b.vx += Math.max(-accel, Math.min(accel, target - b.vx));
 
       if (this.swimming) {

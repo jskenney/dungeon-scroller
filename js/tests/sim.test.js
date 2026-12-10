@@ -2705,3 +2705,98 @@ tests.push(
     assert(room < 1 && heated < room, `expected ice to melt at room warmth and faster by a heater, got ${room.toFixed(2)} and ${heated.toFixed(2)} left`);
   }],
 );
+
+// ------------------------ launchers, pulleys, drifting fog, and more on ropes and trampolines
+const HOOKED = ['S...............', '....########....', '................', '................', '................', '................', '################'];
+
+tests.push(
+  ['a launcher throws the hero up, or up and across; a trampoline throws an enemy too', () => {
+    const world = scene(TALL, [{ type: 'enemy', id: 'dummy', col: 12, row: 5 }], { physics: { launchers: [{ col: 3, row: 5 }, { col: 6, row: 5, dir: 'right' }], trampolines: [{ col: 12, row: 5 }] }, enemy: fakeEnemy({}, STILL) });
+    const hero = world.hero, top = 6 * TILE - 14, enemy = world.enemies[0];
+    enemy.body.y = top - 6; enemy.body.grounded = false;
+    let enemyTop = top;
+    runWorld(world, {}, 60, () => { enemyTop = Math.min(enemyTop, enemy.body.y); });
+    assert(top - enemyTop > 100, `the trampoline threw the enemy only ${(top - enemyTop).toFixed(0)} px up`);
+    hero.placeAt(3.5 * TILE, top - 4);
+    let highest = top;
+    runWorld(world, {}, 120, () => { highest = Math.min(highest, hero.body.y); });
+    assert(top - highest > 280 && Math.abs(hero.body.x - 3.5 * TILE) < 6, `the launcher threw the hero ${(top - highest).toFixed(0)} px up, ${(hero.body.x - 3.5 * TILE).toFixed(0)} across`);
+    hero.placeAt(6.5 * TILE, top - 4);
+    highest = top;
+    let furthest = hero.body.x, landed = -1;
+    runWorld(world, {}, 150, (w, i) => { highest = Math.min(highest, hero.body.y); furthest = Math.max(furthest, hero.body.x); if (landed < 0 && i > 20 && hero.body.grounded) landed = hero.body.x; });
+    assert(top - highest > 150 && landed > 8.5 * TILE, `the sideways launcher threw the hero ${(top - highest).toFixed(0)} px up and it landed at x ${landed.toFixed(0)} (from ${(6.5 * TILE).toFixed(0)})`);
+  }],
+  ['over a pulley, the heavier of two crates goes down and the lighter goes up', () => {
+    const map = ['S...............', '................', '................', '................', '................', '................', '################'];
+    const things = [
+      { type: 'object', id: 'crate', col: 6, row: 3, physical: true, material: 'stone', name: 'weight', pulley: { with: 'load', wheel: { col: 7, row: 0 } } },
+      { type: 'object', id: 'crate', col: 8, row: 3, physical: true, name: 'load' },
+    ];
+    const world = scene(map, things), stone = crateOf(world, 0), wood = crateOf(world, 1);
+    world.hero.placeAt(1 * TILE, 6 * TILE);
+    const s0 = stone.y, w0 = wood.y;
+    assert(stone.thing.hung?.by === 'pulley' && wood.thing.hung?.by === 'pulley', 'the crates are not joined over the pulley');
+    runWorld(world, {}, 240);
+    assert(stone.y > s0 + 60, `the stone crate did not go down (${(stone.y - s0).toFixed(0)} px)`);
+    assert(wood.y < w0 - 60, `the wooden crate did not go up (${(w0 - wood.y).toFixed(0)} px)`);
+    // (The ropes slant to the wheel, so the two do not move by exactly the same amount.)
+    assert(near((stone.y - s0) + (wood.y - w0), 0, 40), `the rope changed length (${(stone.y - s0).toFixed(0)} down, ${(w0 - wood.y).toFixed(0)} up)`);
+  }],
+  ['fog drifts with the wind, and stays put in still air', () => {
+    const drift = (wind) => {
+      const world = scene(OPEN, [], { physics: { wind, fog: [{ col: 5, row: 2, cols: 2, rows: 2 }] } });
+      runWorld(world, {}, 120);
+      return world.physics.clouds[0].rect.l - 5 * TILE;
+    };
+    assert(drift(0) === 0, 'fog moved in still air');
+    const blown = drift(4);
+    assert(near(blown, 4 * 72 * 0.2 * 2, 4), `expected the fog blown about 115 px in two seconds, got ${blown.toFixed(0)}`);
+  }],
+  ['a hero on a rope can attack, and can climb a spring as it does a rope', () => {
+    const hero0 = fighter();
+    const level = mapLevel(HOOKED);
+    level.doc.physics = {};
+    level.doc.entities = [{ type: 'object', id: 'crate', col: 8, row: 4, physical: true, material: 'stone', hang: { by: 'rope', col: 8, row: 1 } }, { type: 'object', id: 'crate', col: 12, row: 4, physical: true, material: 'stone', hang: { by: 'spring', col: 11, row: 1 } }];
+    const world = new World(level, hero0, QUIET, { ...OBJECTS, 'enemy/dummy': fakeEnemy() }), hero = world.hero;
+    hero.placeAt(1 * TILE, 6 * TILE);
+    runWorld(world, {}, 60);
+    const crate = crateOf(world, 0);
+    hero.placeAt(crate.x, crate.rect().t - 20 + hero.body.h);
+    runWorld(world, { vertical: -1 }, 20);
+    assert(hero.rope, 'the hero is not on the rope');
+    // attack1 is a melee swing that normally needs the ground; attack2 is a shot.
+    runWorld(world, i => ({ attack1: i === 0 }), 5);
+    assert(hero.action?.slot === 'attack1' && hero.rope, `the hero could not swing from the rope (${hero.action?.slot})`);
+    runWorld(world, {}, 90);
+    const shots = world.projectiles.length;
+    runWorld(world, i => ({ attack2: i === 0 }), 40);
+    assert(world.projectiles.length > shots || hero.mp < hero.maxMp, 'the hero could not shoot from the rope');
+    assert(hero.rope, 'attacking made the hero let go');
+    // The spring.
+    runWorld(world, i => ({ jumpPressed: i === 0, dir: -1 }), 90);
+    const sprung = crateOf(world, 1), end = world.physics.ropeEnd(sprung.thing), hook = sprung.thing.hung;
+    hero.placeAt((end.x + hook.x) / 2, (end.y + hook.y) / 2 + hero.body.h * 0.7);
+    hero.ropeRest = 0;
+    runWorld(world, { vertical: -1 }, 5);
+    assert(hero.rope?.thing === sprung.thing, 'the hero did not take hold of the spring');
+  }],
+  ['a chasing enemy climbs a rope after a hero who is up it, and lets go when the hero is gone', () => {
+    const world = scene(HOOKED, [{ type: 'object', id: 'crate', col: 8, row: 5, physical: true, material: 'stone', hang: { by: 'rope', col: 8, row: 1 } }, { type: 'enemy', id: 'dummy', col: 10, row: 5 }]);
+    const hero = world.hero, enemy = world.enemies[0], crate = crateOf(world);
+    hero.placeAt(1 * TILE, 6 * TILE);
+    runWorld(world, {}, 30);
+    // The hero, high up the rope.
+    hero.placeAt(crate.x, 2 * TILE + 60 + hero.body.h * 0.7);
+    runWorld(world, { vertical: -1 }, 5);
+    assert(hero.rope, 'the test is wrong: the hero is not on the rope');
+    let climbed = false, highest = enemy.body.y;
+    runWorld(world, i => { enemy.alert = 5; return { vertical: -1 }; }, 420, () => { if (enemy.climb) climbed = true; highest = Math.min(highest, enemy.body.y); hero.hp = hero.maxHp; hero.invulnerable = 1; });
+    assert(climbed, `the enemy did not take hold of the rope (it got to x ${enemy.body.x.toFixed(0)}, the rope is at ${crate.x.toFixed(0)}; rope bottom y ${crate.rect().t.toFixed(0)}, its head ${(enemy.body.y - enemy.body.h).toFixed(0)})`);
+    assert(highest < 6 * TILE - 60, `the enemy did not climb (${(6 * TILE - highest).toFixed(0)} px up)`);
+    // The hero drops off to the side and walks away: the enemy lets go and lands.
+    runWorld(world, i => ({ jumpPressed: i === 0, dir: -1 }), 40);
+    runWorld(world, { dir: -1 }, 200);
+    assert(!enemy.climb && enemy.body.grounded, 'the enemy stayed on the rope with nobody up it');
+  }],
+);
