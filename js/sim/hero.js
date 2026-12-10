@@ -16,6 +16,15 @@ const LAND_POSE = 0.09;        // seconds the landing frame shows
 const DROP_TIME = 0.22;        // seconds platforms are ignored after dropping through
 const GROUND_ACCEL = 2400;     // px/s²
 const HIT_EVENTS = new Set(['melee', 'area']);
+// In water (levels with physics, §7.1 of DESIGN.md).
+const SWIM_DEPTH = 0.55;       // share of the hero under water at which walking gives way to swimming
+const FLOAT_DEPTH = 0.72;      // share under water at which a hero left alone floats
+const WADE_SPEED = 0.8;        // walking speed in water up to the waist, as a share of on land
+const SWIM_SPEED = 0.6;        // swimming speed, as a share of walking speed
+const SWIM_STROKE = 250;       // px/s upwards from one stroke under water
+const SINK_SPEED = 170;        // px/s, the fastest a hero sinks, or dives
+const WATER_DRAG = 3.5;        // per second: how quickly water takes the speed off a rise or a fall
+const LEAP_SHARE = 0.85;       // a jump from the surface is this share of a jump from the ground
 
 const NOTHING = Object.freeze({ dir: 0, vertical: 0, run: false, jumpHeld: false, jumpPressed: false, down: false,
   attack1: false, attack2: false, attack3: false, teleport: false, fly: false, interact: false });
@@ -304,18 +313,38 @@ export class Hero extends Actor {
     } else {
       // Crouch while down is held on the ground; stay crouched under a low ceiling.
       // An ability used from a crouch keeps the hero down, so the low profile is not lost.
-      const wantCrouch = b.grounded && intents.down && (!busy || (this.crouching && Boolean(this.action.ability?.crouch)));
+      // Water: up to the waist it only slows; deeper, the hero swims.
+      const water = world.physics?.waterOn(this.bodyRect()) ?? null;
+      const wasIn = this.inWater ?? 0;
+      this.inWater = water?.share ?? 0;
+      this.swimming = this.inWater >= SWIM_DEPTH && !this.dead;
+      if (wasIn === 0 && this.inWater > 0 && b.vy > 200) this.events.push({ type: 'splash', x: b.x, y: water.surface });
+      if (this.swimming) this.running = false;
+
+      const wantCrouch = !this.swimming && b.grounded && intents.down && (!busy || (this.crouching && Boolean(this.action.ability?.crouch)));
       if (wantCrouch && !this.crouching) { this.crouching = true; b.h = this.crouchH; }
       else if (!wantCrouch && this.crouching) this.standUp(level);
 
-      const speed = (this.crouching ? move.crawlSpeed : this.running ? move.runSpeed : move.walkSpeed) * this.speedFactor * this.boost('moveSpeed');
+      const speed = (this.crouching ? move.crawlSpeed : this.running ? move.runSpeed : move.walkSpeed) * this.speedFactor * this.boost('moveSpeed')
+        * (this.leaping ? 1 : this.swimming ? SWIM_SPEED : this.inWater > 0.2 ? WADE_SPEED : 1);
       const target = rooted ? 0 : intents.dir * speed;
       // Reeling from a hit: the knock-back carries for a moment before control returns.
       const reeling = this.action?.slot === 'hit' && this.action.t < 180;
       const accel = GROUND_ACCEL * (reeling ? 0.15 : b.grounded ? 1 : move.airControl) * dt;
-      b.vx += Math.max(-accel, Math.min(accel, target - b.vx));
+      // A leap out of the water goes where it is pointed at once, so that something floating in the
+      // way, which holds a swimmer back, does not hold back a hero that has risen clear of it.
+      if (this.leaping && !reeling && intents.dir) b.vx = target;
+      else b.vx += Math.max(-accel, Math.min(accel, target - b.vx));
 
-      if (this.jumpBuffer > 0 && !busy) {
+      if (this.swimming) {
+        // Jump is a stroke upwards; from the surface it is a leap clear of the water.
+        if (this.jumpBuffer > 0 && !busy) {
+          this.jumpBuffer = this.coyote = 0;
+          b.grounded = false;
+          if (this.inWater < 0.95) { b.vy = -Math.sqrt(2 * this.gravity * move.jumpHeight * LEAP_SHARE); this.leaping = true; this.events.push({ type: 'jump' }); }
+          else b.vy = Math.min(b.vy, -SWIM_STROKE);
+        }
+      } else if (this.jumpBuffer > 0 && !busy) {
         if (this.crouching && b.groundKind === 'platform') {
           b.dropTimer = DROP_TIME;                        // down + jump drops through a platform
           b.grounded = false; b.y += 1;
@@ -328,9 +357,24 @@ export class Hero extends Actor {
           this.events.push({ type: 'jump' });
         }
       }
-      // Releasing jump early cuts the rise short.
-      if (b.vy < 0 && !intents.jumpHeld) b.vy += this.gravity * 1.5 * dt;
-      b.vy = Math.min(this.maxFall, b.vy + this.gravity * dt);
+      // Standing on something that floats is standing: the water does not lift the hero off it.
+      const perched = b.grounded && b.groundKind === 'platform' && !(intents.vertical < 0 || intents.jumpHeld);
+      if (this.swimming && !perched && !(this.leaping && b.vy < 0)) {
+        // The water holds the hero up: it settles with its head out, sinks a little if it goes under
+        // and comes back up. Down dives; up, or jump held, swims towards the surface.
+        this.leaping = false;
+        const lift = (this.inWater - FLOAT_DEPTH) / (1 - FLOAT_DEPTH);          // 1 when right under, 0 at floating depth, below 0 when too high
+        const want = intents.down ? 1.1 : (intents.vertical < 0 || intents.jumpHeld) && this.inWater > FLOAT_DEPTH ? -0.9 : 0;
+        b.vy += this.gravity * (0.6 * want - 0.28 * lift) * dt;
+        b.vy -= b.vy * Math.min(1, WATER_DRAG * dt);
+        b.vy = Math.max(-SWIM_STROKE, Math.min(SINK_SPEED, b.vy));
+        if (b.vy < 0) b.grounded = false;
+      } else {
+        if (b.vy >= 0 || b.grounded) this.leaping = false;
+        // Releasing jump early cuts the rise short.
+        if (b.vy < 0 && !intents.jumpHeld) b.vy += this.gravity * 1.5 * dt;
+        b.vy = Math.min(this.maxFall, b.vy + this.gravity * dt);
+      }
     }
 
     // Shoving something that the physics moves: no faster than it can be shoved (see physicsBridge.js).
@@ -374,6 +418,10 @@ export class Hero extends Actor {
       if (this.flyTime < clipLength(clips.fly_up)) { slot = 'fly_up'; frame = sampleClip(clips.fly_up, this.flyTime).frame; }
       else if (intents.dir) slot = 'fly';
       else { slot = 'fly_up'; frame = clips.fly_up.durations.length - 1; }
+    } else if (this.swimming && !b.grounded) {
+      // Treading water, or swimming along.
+      if (Math.abs(b.vx) > 8) slot = 'fly';
+      else { slot = 'jump'; frame = 3; }
     } else if (!b.grounded && this.coyote <= 0) {
       slot = 'jump';
       frame = b.vy < -140 ? 2 : b.vy < 140 ? 3 : 4;         // rising, apex, falling

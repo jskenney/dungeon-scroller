@@ -215,6 +215,20 @@ export class PhysicsBridge {
     }
   }
 
+  /**
+   * How much of an upright box is under water: the share of its height that is below the surface
+   * of the pool it is in, and where that surface is. Null when it is in no pool.
+   * @returns {{share: number, surface: number} | null}
+   */
+  waterOn(r) {
+    const x = (r.l + r.r) / 2;
+    for (const p of this.pools) {
+      if (x < p.l || x > p.r || r.b <= p.t || r.t >= p.b) continue;
+      return { share: Math.max(0, Math.min(1, (Math.min(r.b, p.b) - Math.max(r.t, p.t)) / (r.b - r.t))), surface: p.t };
+    }
+    return null;
+  }
+
   /** Is the middle of a thing under the surface of a pool? */
   under(thing) {
     const { x, y } = thing.last;

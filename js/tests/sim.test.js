@@ -1626,7 +1626,8 @@ tests.push(
     const mid = () => crate.thing.last.y, alone = mid();
     // Set the hero down on it.
     hero.placeAt(crate.x, crate.rect().t - 4);
-    runWorld(world, {}, 30);
+    // It is in the water here, so it has to duck down onto the crate; once on, it stays on.
+    runWorld(world, i => ({ down: i < 15 }), 30);
     assert(world.physics.standingOn === crate.thing, `the hero did not land on the crate (hero y ${hero.body.y.toFixed(0)}, crate top ${crate.rect().t.toFixed(0)})`);
     runWorld(world, {}, 240);
     assert(mid() > alone + 3, `the hero's weight did not push the crate down (${mid().toFixed(1)} against ${alone.toFixed(1)} alone)`);
@@ -1679,5 +1680,107 @@ tests.push(
     };
     const a = play(), b = play();
     assert(a === b, `two runs differed:\n${a}\n${b}`);
+  }],
+);
+
+// ------------------------------------------------------------ the hero in water
+
+const DEEP = ['S.........', '..........', '..........', '##......##', '##......##', '##......##', '##########'];
+const DEEP_POOL = { pools: [{ col: 2, row: 3, cols: 6, rows: 3 }] };
+/** A hero dropped into the middle of a pool three tiles deep, and left for a while. */
+function swimmer(ticks = 240, intents = {}) {
+  const world = physicsRoom(DEEP, [], DEEP_POOL);
+  world.hero.placeAt(5 * TILE, 2.5 * TILE);
+  runWorld(world, intents, ticks);
+  return world;
+}
+
+tests.push(
+  ['a hero dropped into deep water floats with its head out, and does not sink to the bottom', () => {
+    const world = physicsRoom(DEEP, [], DEEP_POOL), hero = world.hero, surface = 3 * TILE;
+    hero.placeAt(5 * TILE, 1 * TILE);
+    let splashes = 0, deepest = 0;
+    runWorld(world, {}, 300, w => { splashes += w.events.filter(e => e.type === 'splash').length; w.events.length = 0; deepest = Math.max(deepest, hero.body.y); });
+    assert(splashes === 1, `expected one splash, got ${splashes}`);
+    assert(deepest > surface + 50, 'the hero did not go under at all on the way in');
+    assert(deepest < 6 * TILE - 20, `the hero went nearly to the bottom (${deepest.toFixed(0)})`);
+    const under = (hero.body.y - surface) / hero.body.h;
+    assert(hero.swimming && !hero.body.grounded, 'the hero is not swimming');
+    assert(under > 0.6 && under < 0.85, `expected the hero to float about 0.72 under, got ${under.toFixed(2)}`);
+    assert(Math.abs(hero.body.vy) < 12, `the hero is still bobbing hard (vy ${hero.body.vy.toFixed(0)})`);
+  }],
+  ['swimming is slower than walking, and wading slower than walking on dry ground', () => {
+    const speedIn = (map, pools, x, y) => {
+      const world = physicsRoom(map, [], { pools });
+      world.hero.placeAt(x, y);
+      runWorld(world, {}, 200);
+      const from = world.hero.body.x;
+      runWorld(world, { dir: 1 }, 60);
+      return world.hero.body.x - from;
+    };
+    const flat = ['S.........', '..........', '..........', '##########'];
+    const dry = speedIn(flat, [], 3 * TILE, 3 * TILE);
+    // Water a quarter of a tile deep comes halfway up a hero: wading.
+    const wade = speedIn(flat, [{ col: 0, row: 2, cols: 10, rows: 1, inset: 72 }], 3 * TILE, 3 * TILE);
+    const swim = speedIn(DEEP, DEEP_POOL.pools, 3 * TILE, 3.5 * TILE);
+    assert(near(dry, 160, 12), `expected about 160 px in a second on dry ground, got ${dry.toFixed(0)}`);
+    assert(wade < dry * 0.9 && wade > dry * 0.7, `wading (${wade.toFixed(0)}) should be about 0.8 of walking (${dry.toFixed(0)})`);
+    assert(swim < dry * 0.7 && swim > dry * 0.45, `swimming (${swim.toFixed(0)}) should be about 0.6 of walking (${dry.toFixed(0)})`);
+  }],
+  ['holding down dives to the bottom; letting go floats back up', () => {
+    const world = swimmer();
+    const hero = world.hero, floating = hero.body.y;
+    runWorld(world, { down: true }, 240);
+    assert(hero.body.y > 6 * TILE - 4, `the hero did not reach the bottom (y ${hero.body.y.toFixed(0)})`);
+    assert(!hero.crouching, 'the hero crouched under water');
+    runWorld(world, {}, 400);
+    assert(near(hero.body.y, floating, 6), `the hero did not float back up (y ${hero.body.y.toFixed(0)} against ${floating.toFixed(0)})`);
+  }],
+  ['under water, jump is a stroke upwards', () => {
+    const world = swimmer(), hero = world.hero;
+    runWorld(world, { down: true }, 240);
+    const bottom = hero.body.y;
+    runWorld(world, i => ({ jumpPressed: i === 0 }), 20);
+    assert(hero.body.y < bottom - 20, `a stroke did not lift the hero (${bottom.toFixed(0)} → ${hero.body.y.toFixed(0)})`);
+    assert(hero.body.y > 3 * TILE, 'one stroke from the bottom threw the hero out of the water');
+  }],
+  ['a jump from the surface leaps out onto the bank', () => {
+    const world = swimmer(), hero = world.hero;
+    // Swim to the right-hand bank, then jump and keep heading right.
+    runWorld(world, { dir: 1 }, 400);
+    assert(hero.body.x < 8 * TILE - 5 && hero.swimming, `the hero is not at the bank in the water (x ${hero.body.x.toFixed(0)})`);
+    runWorld(world, i => ({ dir: 1, jumpPressed: i === 0, jumpHeld: true }), 120);
+    assert(hero.body.grounded && near(hero.body.y, 3 * TILE, 1) && hero.body.x > 8 * TILE, `the hero did not get out onto the bank (x ${hero.body.x.toFixed(0)}, y ${hero.body.y.toFixed(0)})`);
+    assert(!hero.swimming && hero.inWater === 0, 'the hero still thinks it is in the water');
+  }],
+  ['water that only comes up to the knees is walked through, and jumped in, as on dry ground', () => {
+    const world = physicsRoom(['S.........', '..........', '..........', '##########'], [], { pools: [{ col: 0, row: 2, cols: 10, rows: 1, inset: 80 }] });
+    const hero = world.hero;
+    runWorld(world, {}, 30);
+    assert(hero.body.grounded && !hero.swimming && hero.inWater > 0.2 && hero.inWater < 0.5, `expected to be standing knee-deep, got ${hero.inWater.toFixed(2)}`);
+    const floor = hero.body.y;
+    runWorld(world, i => ({ jumpPressed: i === 0, jumpHeld: true }), 20);
+    assert(hero.body.y < floor - 100, `the hero could not jump properly in shallow water (rose ${(floor - hero.body.y).toFixed(0)})`);
+  }],
+  ['a level without physics has no water, and nothing about the hero changes', () => {
+    const world = room([]);
+    runWorld(world, { dir: 1 }, 60);
+    assert(!world.hero.swimming && !world.hero.inWater, 'a hero in a plain level is in water');
+  }],
+);
+
+tests.push(
+  ['a floating crate against the bank does not trap a swimmer: a leap carries the hero over it', () => {
+    const world = physicsRoom(DEEP, [['crate', 7, 2]], DEEP_POOL), hero = world.hero, crate = crateOf(world);
+    hero.placeAt(3.5 * TILE, 3.5 * TILE);
+    runWorld(world, {}, 300);
+    runWorld(world, { dir: 1 }, 500);
+    assert(hero.swimming && hero.body.x < crate.x && crate.x < 8 * TILE, `the crate is not between the hero and the bank (hero ${hero.body.x.toFixed(0)}, crate ${crate.x.toFixed(0)})`);
+    const held = hero.body.x;
+    runWorld(world, { dir: 1 }, 60);
+    assert(hero.body.x < held + 4, 'the swimmer pushed a crate through the bank');
+    // Two leaps at most.
+    runWorld(world, i => ({ dir: 1, jumpPressed: i === 0 || i === 90, jumpHeld: true }), 200);
+    assert(hero.body.x > 8 * TILE && hero.body.grounded && near(hero.body.y, 3 * TILE, 1), `the hero did not get out (x ${hero.body.x.toFixed(0)}, y ${hero.body.y.toFixed(0)})`);
   }],
 );

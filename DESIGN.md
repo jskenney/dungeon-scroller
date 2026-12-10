@@ -580,7 +580,24 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 | Pushing has weight | A hero walking into the side of a thing is held to the speed that thing can be shoved at: 110 px/s for anything up to 0.6 kg, slower in proportion above that. A thing with a wall, a shut gate or another blocked thing in front of it cannot be shoved at all. |
 | Standing on things | Each thing lying square offers its top to our own collision as a one-way platform, so the hero lands and stands on it by the ordinary rules, and is carried when it moves. A tilted thing has no top to stand on. |
 | The hero's weight | The mirror stops 6 px above the feet so that it never rests on what the hero stands on; instead the hero's weight is applied as a force at the feet. That is what sinks a floating crate under a hero. |
+| The hero in water | See below. |
 | Water | A pool is the engine's still water: things lighter than water float with their density's share under the surface, heavier things sink. A thing dropping in reports a `splash` event. |
+
+**The hero in water.** How much of the hero's box is under a pool's surface decides what it does. The rules are the hero's own (`hero.js`); the bridge only answers "how deep" (`waterOn`).
+
+| Depth | What happens |
+|---|---|
+| Under a fifth | Nothing. |
+| Up to 55% (about the waist) | Wading: walking at 0.8 of its speed. Jumping, crouching and running are as on land. |
+| 55% and over | Swimming. No crouching and no running; sideways speed is 0.6 of walking. |
+
+- **Floating.** A swimmer left alone settles with 72% of itself under and its head out. Dropped in from a height it goes under, never as far as the bottom of deep water, and bobs back up. Water takes the speed off a rise or a fall (drag 3.5 per second; never faster than 170 px/s down or 250 px/s up).
+- **Diving.** Down sinks the hero, to the bottom if held. Letting go floats it back up. Up, or jump held, swims towards the surface.
+- **Jump.** Right under water it is a stroke upwards (250 px/s). With its head out it is a leap: 85% of a jump from the ground, going at once the way it is pointed at walking speed, so the hero gets out onto a bank and over something floating in the way.
+- **Standing on something that floats** is standing: the water does not lift the hero off a crate it is on, so the crate still sinks under its weight.
+- **Entering fast** (over 200 px/s) makes a `splash` event.
+- **Pose:** the `fly` frames when swimming along, a `jump` frame when treading water. There is no swimming art.
+- **No drowning.** A hero can stay under for ever. Flying heroes ignore water.
 
 **Order within a step:** the hero moves by our rules (with the push limit applied) → things that are breaking are taken out of the engine → the mirror is steered and the hero's weight applied → the engine steps → every thing's place and tilt are read back, its platform moved, and the hero carried.
 
@@ -590,7 +607,8 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 
 **Not yet.**
 
-- The hero is not affected by water: it walks along the bottom of a pool. No swimming, no drag, no drowning.
+- The hero cannot drown, has no swimming art, and flies through water as through air. Abilities work under water as they do on land.
+- A swimmer cannot push a floating thing that is against a bank; it has to leap over it.
 - Enemies and projectiles ignore physical things, except that a hero's attack breaks a breakable one.
 - Nothing pushes the hero: a falling crate lands on it and stops; it does not hurt or move it.
 - Only boxes. A barrel is a box the size of its art, so it does not roll.
@@ -1097,12 +1115,14 @@ Built as described in §7.1.
 | `vendor/physics-workshop.mjs` | The engine, as one file (319 kB). |
 | `js/sim/physicsBridge.js` | Tiles to fixed bodies; objects to moving bodies; the hero's mirror, push limit and weight; tops offered back as platforms; pools. |
 | `js/sim/world.js` | Makes a bridge for a level that asks for one; hands over objects placed `physical`; steps it after the hero; keeps things' places in saved games. |
-| `js/sim/hero.js` | Asks the bridge how fast it may go when shoving. |
+| `js/sim/hero.js` | Asks the bridge how fast it may go when shoving, and how deep in water it is; wades, floats, swims, dives and leaps out (second step). |
 | `js/render/worldView.js` | Tilts a physical thing's sprite; draws pools over what is in them; a few drops for a splash. |
 | `levels/physics-room.json` | "The weighing room": stairs to a ledge with two crates to push off, a crate to push into a pool, a barrel, and a stone block. |
 | `data/objects.json` | Crates and barrels are wood. |
 
 Tested in `tests.html` (15 tests): a level without `physics` is untouched; tiles become the right bodies; a crate falls and rests on floor, platform and stairs; shoving moves it, more slowly than walking, and stone more slowly than wood; a crate goes off a ledge; a wall or shut gate stops a shoved crate and the hero behind it; the hero lands on, stands on and jumps from a crate; wood floats with about 0.6 of itself under and stone sinks; a hero's weight pushes a floating crate down and it rises again after; breaking a crate removes it; a saved game restores it; and two runs come out the same.
+
+**Second step, the hero in water** (8 more tests): a hero dropped in splashes once, goes under, and floats with its head out; swimming is slower than wading, and wading than walking; down dives to the bottom and letting go floats back up; jump under water is a stroke; a jump from the surface gets out onto the bank, also with a floating crate in the way, which a swimmer cannot push through the bank; knee-deep water does not change a jump; a level without physics is untouched. Also played in "The weighing room": floating, diving and leaping out past three crates.
 
 Also played in the real game with the Water Mage: up the stairs, both crates shoved off the ledge, on into the pit, where they float.
 
@@ -1140,7 +1160,7 @@ Three small levels, `levels/arena-dragon.json`, `arena-fenrir.json` and `arena-m
 
 ## 17. Open items
 
-0. **Physics**: the "not yet" list in §7.1, first among them the hero in water and enemies meeting physical things.
+0. **Physics**: the "not yet" list in §7.1, first among them enemies and projectiles meeting physical things.
 
 1. **Box review**: the drafted collision and hit boxes need checking in the viewer. **Low-passage tiles** need drawing (a 40 px gap). NPC, audio and level catalogs do not exist yet.
 2. **Cards**: the first card PNGs, and the rectangle of the common information area.
