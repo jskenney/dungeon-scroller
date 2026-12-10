@@ -7,15 +7,15 @@ function read() {
   try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? { heroes: {} }; } catch { return { heroes: {} }; }
 }
 
-/** A hero's saved progress: {gold, upgrades, bonus}. */
+/** A hero's saved progress: {gold, upgrades, bonus, wins}. */
 export function loadProgress(heroId) {
   const saved = read().heroes?.[heroId];
-  return { gold: saved?.gold ?? 0, upgrades: { ...saved?.upgrades }, bonus: { ...saved?.bonus } };
+  return { gold: saved?.gold ?? 0, upgrades: { ...saved?.upgrades }, bonus: { ...saved?.bonus }, wins: { ...saved?.wins } };
 }
 
 export function saveProgress(heroId, hero) {
   const profile = read();
-  profile.heroes = { ...profile.heroes, [heroId]: { gold: hero.gold, upgrades: { ...hero.upgrades }, bonus: { ...hero.bonus } } };
+  profile.heroes = { ...profile.heroes, [heroId]: { gold: hero.gold, upgrades: { ...hero.upgrades }, bonus: { ...hero.bonus }, wins: { ...hero.wins } } };
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(profile)); } catch { /* storage unavailable */ }
 }
 

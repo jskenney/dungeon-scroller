@@ -21,7 +21,7 @@ import { Hud } from './ui/hud.js';
 import { Bubbles } from './ui/bubbles.js';
 import { AudioEngine } from './audio/audio.js';
 import { Speech } from './speech/speech.js';
-import { solitaireScreen } from './minigames/solitaireView.js';
+import { MINIGAMES } from './minigames/index.js';
 import { POCKET } from './speech/pocket.js';
 import { LineDirector } from './speech/lines.js';
 import { fetchJson, resolve } from './config.js';
@@ -297,7 +297,7 @@ function settingsScreen(returnTo, onFrame = false) {
 // ------------------------------------------------------------------------- play
 
 const goods = () => game.assets.catalogs?.npcs?.goods ?? {};
-const progressKey = hero => `${hero.gold}|${JSON.stringify(hero.upgrades)}|${JSON.stringify(hero.bonus)}`;
+const progressKey = hero => `${hero.gold}|${JSON.stringify(hero.upgrades)}|${JSON.stringify(hero.bonus)}|${JSON.stringify(hero.wins)}`;
 
 /** @param {object} entry  the level to play  @param {object} [resumeFrom]  a saved game's state to carry on from */
 function startPlay(entry, resumeFrom = null) {
@@ -306,7 +306,7 @@ function startPlay(entry, resumeFrom = null) {
   game.world = new World(level, game.hero, game.config, game.assets.entities, goods());
   // Gold and upgrades bought earlier come along into every level.
   const saved = loadProgress(game.hero.id);
-  Object.assign(game.world.hero, { gold: saved.gold, upgrades: saved.upgrades, bonus: saved.bonus });
+  Object.assign(game.world.hero, { gold: saved.gold, upgrades: saved.upgrades, bonus: saved.bonus, wins: saved.wins });
   game.world.hero.applyUpgrades(goods());
   if (resumeFrom) game.world.restore(resumeFrom);
   game.savedState = progressKey(game.world.hero);
@@ -484,9 +484,6 @@ function shopScreen(npc) {
   render();
 }
 
-/** The mini-games that exist, by the name an object's catalog entry gives in "game". */
-const MINIGAMES = { solitaire: { name: 'solitaire', offer: 'Play a game of solitaire?' } };
-
 /** What a reward gives, in a few words, for the line shown after a win. */
 function rewardText(gives) {
   const parts = [];
@@ -511,19 +508,29 @@ function minigameScreen(object) {
   game.input.setEnabled(false);
   game.speech.stop();
   const leave = () => { game.minigameKey = null; world.closeMinigame(); resume(); };
-  const reward = object.g.reward;
   const play = () => {
-    const decks = game.assets.atlases.filter(a => a.layouts?.pips);
-    const table = solitaireScreen({ decks, deck: game.settings.cardDeck ?? object.g.deck,
-      onDeck: id => { game.settings.cardDeck = id; },
-      onWin: () => { const won = world.winMinigame(); return won ? rewardText(won) : ''; },
-      onLeave: leave, sound: cue => game.audio.play(cue) });
+    let table;
+    try {
+      table = about.open({ atlases: game.assets.atlases, options: object.g,
+        prefs: { get: key => game.settings.pref(key), set: (key, value) => game.settings.setPref(key, value) },
+        onWin: () => { const won = world.winMinigame(); return won ? rewardText(won) : ''; },
+        onLeave: leave, sound: cue => game.audio.play(cue) });
+    } catch (error) {
+      console.error(error);
+      toast(`${about.name} could not start: ${error.message}`);
+      leave();
+      return;
+    }
     game.minigameKey = table.key;
     show(table.element, leave);
   };
+  // Each win of the same game is worth less than the last, so say what the next one is worth.
+  const next = world.minigameReward(object), worth = next ? rewardText(next).replace(/^You gain /, '').replace(/\.$/, '') : '';
+  const wins = world.hero.wins[object.g.game] ?? 0;
+  const shrinks = next && JSON.stringify(world.minigameReward(object, wins + 1)) !== JSON.stringify(next);
   show(h('div', { class: 'screen centered scrim' }, panel(object.entity.name,
     h('p', {}, about.offer),
-    reward && rewardText(reward) ? h('p', { class: 'muted' }, `Each game you win: ${rewardText(reward).replace(/^You gain /, '').replace(/\.$/, '')}.`) : null,
+    worth ? h('p', { class: 'muted' }, wins ? `Your next win is worth ${worth}.${shrinks ? ' Each win is worth less than the one before.' : ''}` : `${about.wins}: ${worth}${shrinks ? ', and less each time after' : ''}.`) : null,
     h('div', { class: 'row' },
       h('button', { type: 'button', onclick: leave }, 'Not now'),
       h('button', { type: 'button', class: 'primary', autofocus: true, onclick: play }, 'Play')))), leave);
@@ -704,7 +711,11 @@ async function main() {
         return;
       }
       if (e.code === 'Escape' && game.back) { e.preventDefault(); game.back(); }
-      else if (game.minigameKey && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && game.minigameKey(e.code)) e.preventDefault();
+      else if (game.minigameKey && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) {
+        // Enter and Space on a button belong to the button. A key held down counts once.
+        if ((e.code === 'Enter' || e.code === 'Space') && /^(BUTTON|A)$/.test(e.target.tagName)) return;
+        if (game.minigameKey(e.code, e.repeat)) e.preventDefault();
+      }
     });
     game.canvas.addEventListener('wheel', e => {
       if (!game.world || game.paused) return;

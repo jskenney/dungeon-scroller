@@ -986,9 +986,31 @@ The first mini-game. Using the deck of cards asks whether to play; **Play** open
 
 - **Rules** are in `js/minigames/solitaire.js`, with no drawing code: deal, draw and turn the waste back over, legal moves to columns and foundations, moving a run together, turning over the uncovered card, undo, and finishing automatically once every card is face up. They are covered by tests.
 - **The table** (`js/minigames/solitaireView.js`) assembles all 52 faces once per deck from a playing-card atlas, using the atlas's own layouts for the corner indices and pips, and the game's font for the rank. Click a card to send it where it fits (a foundation first, then a column), or drag it; click the stock to draw. Keys: D draw, U undo, N new game, F finish. The player can switch between the dungeon, hero and villager decks, and the choice is remembered.
-- **Winning** gives the object's `reward` from `data/objects.json`, every time a game is won. It uses the same words as an object's `gives`, plus `maxHp` and `maxMp`, which raise the hero's maximum for good. The default is `{ "maxHp": 10 }`. Such gains are kept with the hero's gold and upgrades in the browser, and are cleared by *Erase progress*.
+- **Winning** gives the object's `reward` from `data/objects.json`, worth less with each win (§16.11). It uses the same words as an object's `gives`, plus `maxHp` and `maxMp`, which raise the hero's maximum for good. The default is `{ "maxHp": 10 }`. Such gains are kept with the hero's gold and upgrades in the browser, and are cleared by *Erase progress*.
 - **On its own page.** `solitaire.html` at the root shows the same table without the side-scroller. It reads the site configuration only to find the playing-card atlases, loads nothing else, gives no reward, has no way "back to the game", and counts games won in the browser.
 - A mini-game object is opened this way when its catalog entry has `"built": true` and a `game` the shell knows; the other five still show "mini-game not built yet".
+
+
+### 16.11 Dice, Snake and Building blocks, and the mini-game shell
+
+Three more mini-games, built the same way as solitaire: rules in a module with no drawing code and covered by tests, a screen that draws them, and a page of their own.
+
+| Object | Game | Rules | Screen | Page | Win | Default reward |
+|---|---|---|---|---|---|---|
+| Dice | Farkle against an opponent run by the game | `farkle.js` | `farkleView.js` | `dice.html` | first to bank `target` (4000) | +10 maximum MP |
+| Computer game | Snake | `snake.js` | `snakeView.js` | `snake.html` | eat `target` (15) apples in one run | 40 gold |
+| Building blocks | a tower built by dropping a sliding block | `tower.js` | `towerView.js` | `blocks.html` | a tower `target` (12) blocks high | 25 gold, 100 score |
+
+- **Dice.** Six dice; set aside at least one scoring die after each roll, then bank or roll the rest; a roll with nothing that scores loses the turn's points; all six set aside gives all six back. A 1 is 100, a 5 is 50, three of a kind is 100 × the face (three 1s are 1000) and each further die doubles it, a straight or three pairs is 1500. The dice are drawn from the dice atlas, bone for the player and slate for the opponent, with pips placed from the atlas's own layout. The opponent keeps its best-scoring dice and takes less risk the fewer dice it has left.
+- **Snake** is drawn in code on a canvas styled as the old machine's screen; it speeds up with every apple. Arrow keys or W A S D steer, and swipes on a touch screen.
+- **Building blocks** is drawn in code: Space or a click drops the block, the overhang is cut off, a drop within a few pixels of perfect keeps the full width, and the block slides faster as the tower grows.
+- Snake and Building blocks carry on after the target is reached; the reward is given once per run, when the target is first reached.
+
+**The shell** (`js/minigames/index.js`) lists the games by the name an object's catalog entry gives in `game`. Each is opened with one context (the loaded atlases, the object's catalog entry as options, a small store for things to remember, `onWin`, `onLeave`, a sound function) and returns its screen and a key handler. `js/minigamePage.js` opens the same screens on their own pages (`solitaire.html`, `dice.html`, `snake.html`, `blocks.html`), named by `<body data-game>`, loading only the atlases; there, a win only adds to a count kept in the browser.
+
+**Rewards shrink.** Each win of the same game by the same hero is worth less than the one before: the amounts in the object's `reward` are multiplied by `rewardDecay` (0.5) once for every earlier win, and never fall below `rewardFloor` (1). So solitaire gives +10 maximum HP, then 5, 3, 1, 1, … The decay and floor can be set per object, or for all games with `rules.minigameRewardDecay` and `rules.minigameRewardFloor`; a decay of 1 gives the same reward every time. Wins are counted per hero and kept with their gold and upgrades, and in saved games. The prompt before a game says what the next win is worth.
+
+The hero stays put for the moment an object's opening animation takes, so a game never opens after they have walked away. The Mahjongg set and the board game are still to be built.
 
 ### 16.6 Bosses
 

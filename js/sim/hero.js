@@ -36,6 +36,8 @@ export class Hero extends Actor {
     this.baseHp = this.maxHp;
     /** Lasting gains that are won, not bought: {maxHp, maxMp} in points. Kept with the hero between levels. */
     this.bonus = {};
+    /** Mini-games won, by game: each win of the same game is worth less than the last. Kept with the hero too. */
+    this.wins = {};
     this.maxMp = this.g.stats.mp;
     this.mp = this.maxMp;
     this.gold = 0;
@@ -209,7 +211,8 @@ export class Hero extends Actor {
     this.boosts = this.boosts.filter(b => b.time > 0);
     for (const slot of Object.keys(this.cooldowns)) this.cooldowns[slot] = Math.max(0, this.cooldowns[slot] - dt);
     if (this.dead) { this.deadTime += dt; intents = NOTHING; }
-    else if (this.stun > 0) intents = NOTHING;
+    else if (this.stun > 0 || this.busy > 0) intents = NOTHING;
+    this.busy = Math.max(0, (this.busy ?? 0) - dt);
     this.running = intents.run;
 
     // One-shot actions: attacks, the two halves of a teleport, being hit, dying.

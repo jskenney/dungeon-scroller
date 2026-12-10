@@ -58,6 +58,7 @@ export class WorldObject {
       // Things that are consumed fade away; things that are switched stay as they are.
       if (this.entity.persistent || this.g.behaviour === 'container' || this.g.behaviour === 'switch') this.state = 'used';
       else { this.state = 'vanishing'; this.t = 0; }
+      if (this.abandoned) { this.abandoned = false; this.state = 'idle'; this.t = 0; }   // nobody stayed to use it
     }
     if (this.state === 'vanishing' && this.t >= clipLength(clips.vanish)) this.gone = true;
 

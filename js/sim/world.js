@@ -9,6 +9,7 @@ import { Npc } from './npc.js';
 import { overlap } from './actor.js';
 import { makeRng } from '../level/random.js';
 import { TILE } from '../level/level.js';
+import { clipLength } from '../assets/animation.js';
 
 export const NO_INTENTS = Object.freeze({
   dir: 0, vertical: 0, run: false, jumpHeld: false, jumpPressed: false, down: false,
@@ -91,7 +92,7 @@ export class World {
     return {
       tick: this.tick, deaths: this.deaths, checkpoint: { ...this.checkpoint },
       hero: { x: round(b.x), y: round(b.y), facing: hero.facing, hp: round(hero.hp), mp: round(hero.mp), gold: hero.gold, keys: hero.keys,
-        score: hero.score, lives: hero.lives, upgrades: { ...hero.upgrades }, bonus: { ...hero.bonus },
+        score: hero.score, lives: hero.lives, upgrades: { ...hero.upgrades }, bonus: { ...hero.bonus }, wins: { ...hero.wins },
         boosts: hero.boosts.map(boost => ({ ...boost })) },
       enemies: this.enemies.filter(e => !e.dead && !e.gone && e.slot != null).map(e => ({ slot: e.slot, x: round(e.body.x), y: round(e.body.y),
         hp: round(e.hp), facing: e.facing, ...(e.boss && { phase: e.phase }) })),
@@ -105,7 +106,8 @@ export class World {
   /** Put a freshly built world of the same level back to how snapshot() found it. */
   restore(snap) {
     const hero = this.hero, h = snap.hero;
-    Object.assign(hero, { gold: h.gold, keys: h.keys, score: h.score, lives: h.lives, upgrades: { ...h.upgrades }, bonus: { ...h.bonus }, facing: h.facing });
+    Object.assign(hero, { gold: h.gold, keys: h.keys, score: h.score, lives: h.lives, upgrades: { ...h.upgrades }, bonus: { ...h.bonus },
+      wins: h.wins ? { ...h.wins } : hero.wins, facing: h.facing });   // (a save from before wins were counted keeps the hero's own)
     hero.applyUpgrades(this.goods);
     hero.hp = Math.min(hero.maxHp, h.hp); hero.mp = Math.min(hero.maxMp, h.mp);
     hero.boosts = (h.boosts ?? []).map(boost => ({ ...boost }));
@@ -279,11 +281,31 @@ export class World {
     this.minigame = null;
     if (object && object.state === 'used') { object.state = 'idle'; object.t = 0; }
   }
-  /** A game at the open mini-game object was won: hand over what its catalog entry says a win is worth. */
-  winMinigame() {
-    const object = this.minigame, reward = object?.g.reward;
+  /**
+   * What the next win at a mini-game object is worth to this hero. Each win of
+   * the same game is worth less than the one before: the amounts in the
+   * object's `reward` are multiplied by `rewardDecay` once for every earlier
+   * win, and never fall below `rewardFloor`. Boosts and keys are not scaled.
+   * @param {number} [wins]  how many earlier wins to reckon with; the hero's own count unless given
+   * @returns {object | null} in the same words as an object's `gives`
+   */
+  minigameReward(object, wins = this.hero.wins[object?.g.game] ?? 0) {
+    const reward = object?.g.reward;
     if (!reward) return null;
-    this.give(reward, object);
+    const rules = this.config.rules ?? {};
+    const decay = object.g.rewardDecay ?? rules.minigameRewardDecay ?? 0.5, floor = object.g.rewardFloor ?? rules.minigameRewardFloor ?? 1;
+    const scaled = { ...reward };
+    for (const key of ['maxHp', 'maxMp', 'hp', 'mp', 'gold', 'score']) {
+      if (reward[key] > 0) scaled[key] = Math.max(Math.min(floor, reward[key]), Math.round(reward[key] * decay ** wins));
+    }
+    return scaled;
+  }
+  /** A game at the open mini-game object was won: hand over what it is worth now, and count the win. */
+  winMinigame() {
+    const object = this.minigame, reward = this.minigameReward(object);
+    if (!object) return null;
+    this.hero.wins[object.g.game] = (this.hero.wins[object.g.game] ?? 0) + 1;
+    if (reward) this.give(reward, object);
     return reward;
   }
 
@@ -295,6 +317,8 @@ export class World {
       hero.keys--; object.locked = false;
     }
     object.begin();
+    // Sitting down to a mini-game takes a moment; the hero stays put for it, so the game does not open after they have walked off.
+    if (kind === 'minigame') { hero.busy = clipLength(object.entity.animations.interact) / 1000 + 0.05; hero.body.vx = 0; }
     this.events.push({ type: 'used', behaviour: kind, id: object.entity.id, x: object.x, y: object.y });
     if (kind === 'pickup') this.give(object.g.gives, object);
     else if (kind === 'checkpoint') {
@@ -323,6 +347,8 @@ export class World {
     } else if (kind === 'switch') {
       for (const gate of this.gates) if (gate.id === object.link) this.openGate(gate);
     } else if (kind === 'minigame') {
+      // A hero who was knocked away or struck down while sitting down does not get the game; the object is ready again.
+      if (this.hero.dead || !overlap(this.hero.bodyRect(), object.rect(24))) { object.abandoned = true; return; }
       // The object now holds its last pose; the game opens the mini-game it names.
       this.events.push({ type: 'minigame', game: object.g.game, built: Boolean(object.g.built), object, x: object.x, y: object.rect().t });
     }

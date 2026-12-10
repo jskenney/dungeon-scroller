@@ -903,6 +903,79 @@ tests.push(
 import { LineDirector } from '../speech/lines.js';
 import { parseMidi } from '../audio/midi.js';
 import { Solitaire } from '../minigames/solitaire.js';
+import { Farkle, scoreSet, bestOf } from '../minigames/farkle.js';
+import { Snake } from '../minigames/snake.js';
+import { Tower } from '../minigames/tower.js';
+
+/** Numbers handed out in order, in place of chance: each is the die face wanted, 1 to 6. */
+const loaded = faces => { let i = 0; return () => (faces[i++ % faces.length] - 0.5) / 6; };
+
+tests.push(
+  ['dice score as the rules say, and a set with a die that scores nothing is refused', () => {
+    const cases = [[[1], 100], [[5], 50], [[1, 5, 5], 200], [[2, 2, 2], 200], [[1, 1, 1], 1000], [[6, 6, 6, 6], 1200], [[3, 3, 3, 3, 3], 1200],
+      [[1, 2, 3, 4, 5, 6], 1500], [[2, 2, 4, 4, 6, 6], 1500], [[4, 4, 4, 1, 5], 550], [[2], 0], [[1, 3], 0], [[2, 2, 5], 0], [[], 0]];
+    for (const [dice, want] of cases) assert(scoreSet(dice) === want, `${dice.join(' ')} scored ${scoreSet(dice)}, expected ${want}`);
+    assert(bestOf([2, 3, 4, 6, 6]).score === 0, 'a roll with nothing in it should be a farkle');
+    const best = bestOf([1, 5, 2, 2, 2, 3]);
+    assert(best.score === 350 && best.picks.length === 5, 'the best of 1 5 2 2 2 3 is 350 from five dice');
+  }],
+  ['a dice turn: keep, roll again, bank; a roll with nothing loses the turn; the target wins', () => {
+    const g = new Farkle({ target: 500, random: loaded([1, 5, 2, 3, 4, 6, /* second roll, four dice */ 2, 3, 4, 6, /* opponent */ 1, 1, 1, 2, 3, 4]) });
+    assert(!g.bank(), 'banked before rolling');
+    assert(g.roll() && !g.roll(), 'a second roll was allowed before any dice were kept');
+    assert(g.setAside([2]) === 0 && g.setAside([0, 2]) === 0, 'a die that scores nothing was kept');
+    assert(g.setAside([0, 1]) === 150 && g.points === 150 && g.left === 4, 'keeping the 1 and the 5 should earn 150 and leave four dice');
+    g.roll();
+    assert(g.farkled && !g.setAside([0]), 'four dice with nothing in them should be a farkle');
+    assert(g.passAfterFarkle() && g.turn === 1 && g.totals[0] === 0 && g.points === 0, 'the turn\'s points were not lost');
+    g.roll();
+    assert(g.advise().act === 'aside' && g.setAside(g.advise().picks) === 1000, 'the opponent should keep its three 1s');
+    assert(g.advise().act === 'bank', 'the opponent should bank a winning total');
+    g.bank();
+    assert(g.winner === 1 && g.totals[1] === 1000 && !g.roll(), 'the game should be over, won by the opponent');
+    const hot = new Farkle({ random: loaded([1, 2, 3, 4, 5, 6]) });
+    hot.roll(); hot.setAside([0, 1, 2, 3, 4, 5]);
+    assert(hot.points === 1500 && hot.left === 6, 'keeping all six dice should give all six back to roll');
+  }],
+  ['the snake moves, grows when it eats, cannot reverse, and dies on walls and on itself', () => {
+    const s = new Snake({ cols: 8, rows: 6, random: () => 0.999 });
+    const head = () => s.body[0].join(',');
+    s.apple = [4, 3];
+    assert(head() === '2,3' && s.step() === 'moved' && head() === '3,3', 'the snake did not move one square');
+    assert(s.step() === 'ate' && s.body.length === 4 && s.eaten === 1, 'eating should grow the snake by one');
+    assert(!s.covers(...s.apple), 'the new apple was put on the snake');
+    s.turn('left'); s.step();
+    assert(head() === '5,3', 'the snake turned straight back on itself');
+    s.turn('up'); s.turn('left'); s.step(); s.step();
+    assert(head() === '4,2', 'two quick turns should both be made, one a step');
+    s.turn('down');
+    assert(s.step() === 'moved' && head() === '4,3', 'the square the tail is just leaving should be free to move into');
+    s.body = [[3, 2], [3, 3], [4, 3], [4, 2], [4, 1], [3, 1]]; s.heading = 'up'; s.turns = [];
+    s.turn('right'); s.step();
+    assert(s.over, 'running into its own body should end the game');
+    const w = new Snake({ cols: 5, rows: 4 });
+    let result;
+    for (let i = 0; i < 6 && result !== 'died'; i++) result = w.step();
+    assert(result === 'died' && w.over && w.step() === null, 'running into the wall should end the game');
+  }],
+  ['the tower keeps what lands, cuts what overhangs, and ends on a miss', () => {
+    const t = new Tower({ width: 300, block: 100, speed: 100, snap: 4 });
+    assert(t.height === 0 && t.top.x === 100 && t.moving.x === 0, 'the game should start with a centred foundation and a block at the left');
+    t.update(1);
+    assert(near(t.moving.x, 100, 0.01) && t.drop() === 'perfect' && t.top.w === 100 && t.height === 1, 'a drop square on the block below should be perfect');
+    assert(t.moving.x === 200 && t.moving.direction === -1, 'the next block should come from the other side');
+    t.moving.x = 130;
+    assert(t.drop() === 'placed' && t.top.x === 130 && t.top.w === 70 && t.cut.w === 30 && t.cut.x === 200, 'the overhang was not cut off');
+    t.moving.x = 250;
+    assert(t.drop() === 'missed' && t.over && t.height === 2 && t.drop() === null, 'a block that misses should end the game');
+    const thin = new Tower({ width: 300, block: 100 });
+    thin.moving.x = 199;
+    assert(thin.drop() === 'missed', 'a sliver of overlap should count as a miss');
+    assert(new Tower({ width: 300, block: 900 }).top.w <= 240, 'a first block wider than the play area should be narrowed');
+    const bounce = new Tower({ width: 300, block: 100, speed: 250 });
+    bounce.update(1);
+    assert(bounce.moving.x === 150 && bounce.moving.direction === -1, 'the block should turn round at the side');
+  }]);
 
 tests.push(
   ['the site can make bosses weaker without changing ordinary enemies', () => {
@@ -1019,7 +1092,7 @@ tests.push(
     while (g.finishStep()) steps++;
     assert(steps === 4 && g.won && !g.canFinish, `expected 4 finishing moves and a win, got ${steps}`);
   }],
-  ['winning a mini-game gives its reward each time, raises maximum health for good, and the object can be used again', () => {
+  ['winning a mini-game gives a reward that shrinks with each win, raises maximum health for good, and the object can be used again', () => {
     const deck = fakeObject({ use: 'interact', behaviour: 'minigame', game: 'solitaire', built: true, reward: { maxHp: 10 } }, true);
     const level = mapLevel(['............', '............', 'S...........', '############']);
     level.doc.entities = [{ type: 'object', id: 'deck', col: 2, row: 2 }];
@@ -1028,6 +1101,13 @@ tests.push(
     let opened = null;
     runWorld(world, i => ({ interact: i % 5 === 0 }), 140, w => { opened ??= w.events.find(e => e.type === 'minigame'); w.events.length = 0; });
     assert(opened?.built && opened.game === 'solitaire', 'the solitaire object did not open its game');
+    // While the object's interaction plays, the hero stays put.
+    const stay = new World(level, fighter(), QUIET, { 'object/deck': deck });
+    walkTo(stay, 2);
+    runWorld(stay, { interact: true, right: true }, 1);
+    const seated = stay.hero.body.x;
+    runWorld(stay, { right: true }, 20);
+    assert(stay.objects[0].state === 'using' && stay.hero.body.x === seated, 'the hero walked off while sitting down to the game');
     const object = world.objects[0], hero = world.hero;
     hero.hp = 50;
     world.openMinigame(object);
@@ -1035,8 +1115,23 @@ tests.push(
     runWorld(world, { right: true }, 30);
     assert(hero.body.x === x, 'the world did not wait while the mini-game was open');
     world.winMinigame(); world.winMinigame();
-    assert(hero.maxHp === 120 && hero.hp === 70, `expected 120 maximum and 70 HP, got ${hero.maxHp} and ${hero.hp}`);
-    assert(hero.bonus.maxHp === 20, 'the gain was not recorded to be kept');
+    assert(hero.maxHp === 115 && hero.hp === 65, `expected 115 maximum and 65 HP (10, then 5), got ${hero.maxHp} and ${hero.hp}`);
+    assert(hero.bonus.maxHp === 15 && hero.wins.solitaire === 2, 'the gain or the number of wins was not recorded to be kept');
+    for (let i = 0; i < 6; i++) world.winMinigame();
+    assert(world.minigameReward(object).maxHp === 1, 'the reward should settle at its floor, not vanish');
+    assert(world.minigameReward(object, 0).maxHp === 10 && world.minigameReward(object, 1).maxHp === 5, 'the reward for a given number of wins is wrong');
+    // A hero knocked away while sitting down does not get the game, and the object is ready again.
+    const hit = new World(level, fighter(), QUIET, { 'object/deck': deck });
+    walkTo(hit, 2);
+    runWorld(hit, { interact: true }, 1);
+    hit.hero.body.x += 400;
+    let offered = false;
+    runWorld(hit, {}, 120, w => { offered ||= w.events.some(e => e.type === 'minigame'); w.events.length = 0; });
+    assert(!offered && hit.objects[0].state === 'idle', 'the game was offered to a hero who was no longer there, or the object was left unusable');
+    const steady = { ...QUIET, rules: { ...QUIET.rules, minigameRewardDecay: 1 } };
+    const same = new World(mapLevel(['....', '....', 'S...', '####']), fighter(), steady, { 'object/deck': deck });
+    same.hero.wins.solitaire = 5;
+    assert(same.minigameReward({ g: deck.gameplay }).maxHp === 10, 'a decay of 1 should give the same reward every time');
     world.closeMinigame();
     assert(world.minigame === null && object.state === 'idle', 'the object cannot be used again');
   }]);

@@ -136,6 +136,8 @@
 
   "rules": {
     "lives": 9999,
+    "minigameRewardDecay": 0.5,
+    "minigameRewardFloor": 1,
     "respawn": "checkpoint",
     "touchDamage": true,
     "touchKnockback": 220

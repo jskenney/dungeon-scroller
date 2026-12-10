@@ -89,9 +89,9 @@ export class Settings {
   get pocketFullPrecision() { return this.stored.pocketFullPrecision ?? Boolean(this.config.speech?.pocket?.fullPrecision); }
   set pocketFullPrecision(v) { this.stored.pocketFullPrecision = Boolean(v); this.save(); }
 
-  /** The playing-card deck last chosen in a card game. */
-  get cardDeck() { return this.stored.cardDeck ?? null; }
-  set cardDeck(id) { this.stored.cardDeck = id; this.save(); }
+  /** Small things the mini-games remember: the card deck chosen, best scores. */
+  pref(key) { return this.stored.prefs?.[key] ?? (key === 'cardDeck' ? this.stored.cardDeck : null) ?? null; }
+  setPref(key, value) { this.stored.prefs = { ...this.stored.prefs, [key]: value }; this.save(); }
 
   get lastHero() { return this.stored.lastHero ?? null; }
   set lastHero(id) { this.stored.lastHero = id; this.save(); }

@@ -3,6 +3,8 @@
   "kind": "object",
   "notes": [
     "A mini-game object with \"built\": true opens a real game: \"solitaire\" is classic draw-one solitaire with no limit on going through the stock. \"reward\" is what each game won gives, in the same words as \"gives\" (hp, mp, gold, score, keys, boost), plus maxHp and maxMp, which raise the hero's maximum for good. \"deck\" is the card deck it starts with: dungeon, hero or npc. Leave \"reward\" out for a game played only for fun.",
+    "The games: \"solitaire\"; \"dice\" (Farkle against an opponent; \"target\" is the total that wins); \"snake\" (\"target\" apples to eat; \"cols\" and \"rows\" set the board); \"blocks\" (a tower \"target\" blocks high; \"speed\" and \"block\" set how fast the block slides and how wide it starts).",
+    "Each win of the same game is worth less than the one before: the amounts in \"reward\" are multiplied by \"rewardDecay\" (0.5 unless set here or as rules.minigameRewardDecay in the site configuration) once for every earlier win by that hero, and never fall below \"rewardFloor\" (1). Set rewardDecay to 1 for the same reward every time.",
     "use: touch = taken by walking into it; interact = press the interact key inside its box; attack = hit it; none = scenery.",
     "box is the touch, interaction or hit area relative to the pivot. A solid object also blocks movement with this box.",
     "A chest opens with no key unless the level marks it locked. A lever toggles whatever the level links it to.",
@@ -201,6 +203,9 @@
       "use": "interact",
       "behaviour": "minigame",
       "game": "dice",
+      "built": true,
+      "target": 4000,
+      "reward": { "maxMp": 10 },
       "box": { "x": -28, "y": -29, "w": 57, "h": 29 }
     },
     "mahjongg_set": {
@@ -227,7 +232,10 @@
       "card": "../assets/cards/computer_game_card.json",
       "use": "interact",
       "behaviour": "minigame",
-      "game": "computer",
+      "game": "snake",
+      "built": true,
+      "target": 15,
+      "reward": { "gold": 40 },
       "box": { "x": -29, "y": -43, "w": 58, "h": 43 }
     },
     "building_blocks": {
@@ -237,6 +245,9 @@
       "use": "interact",
       "behaviour": "minigame",
       "game": "blocks",
+      "built": true,
+      "target": 12,
+      "reward": { "gold": 25, "score": 100 },
       "box": { "x": -30, "y": -41, "w": 58, "h": 41 }
     }
   }
