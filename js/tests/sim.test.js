@@ -2577,3 +2577,131 @@ tests.push(
     assert(c.angle > 1, 'the waiting gear did not start on its signal');
   }],
 );
+
+// ------------------------- gear tops, ropes to climb, saved hung things, and the rest of the engine's parts
+tests.push(
+  ['a hero can stand on a turning gear, and it carries the hero the way its top is going', () => {
+    const world = scene(TALL, [], { physics: { gears: [{ col: 6, row: 4, radius: 60, speed: 1.5 }] } }), hero = world.hero, gear = world.physics.gears[0];
+    hero.placeAt(gear.x - 10, gear.top.t - 30);
+    runWorld(world, {}, 12);
+    assert(hero.body.grounded && near(hero.body.y, gear.top.t, 2), `the hero did not land on the gear (y ${hero.body.y.toFixed(0)}, top ${gear.top.t.toFixed(0)})`);
+    const from = hero.body.x;
+    runWorld(world, {}, 12);
+    assert(hero.body.x > from + 5, `the gear did not carry the hero clockwise, to the right (${(hero.body.x - from).toFixed(1)} px)`);
+    runWorld(world, {}, 200);
+    assert(hero.body.y > gear.y, 'the hero was not carried off the edge of the gear');
+  }],
+  ['a hero takes hold of a rope with up, climbs it, weighs on what it holds, and lets go with jump', () => {
+    const map = ['S...............', '....########....', '................', '................', '................', '................', '################'];
+    const world = scene(map, [{ type: 'object', id: 'crate', col: 8, row: 4, physical: true, material: 'stone', hang: { by: 'rope', col: 8, row: 1 } }]), hero = world.hero, crate = crateOf(world);
+    hero.placeAt(1 * TILE, 6 * TILE);
+    runWorld(world, {}, 60);
+    const rest = crate.y, hookY = 2 * TILE, topOfCrate = crate.rect().t;
+    // Jump up beside the rope with up held.
+    hero.placeAt(crate.x, topOfCrate - 20 + hero.body.h);
+    hero.body.vy = 0;
+    runWorld(world, { vertical: -1 }, 3);
+    assert(hero.rope, 'the hero did not take hold of the rope');
+    const y0 = hero.body.y;
+    runWorld(world, { vertical: -1 }, 30);
+    assert(hero.body.y < y0 - 30 && !hero.body.grounded, `the hero did not climb (${(y0 - hero.body.y).toFixed(0)} px)`);
+    runWorld(world, { vertical: -1 }, 400);
+    assert(hero.rope && hero.body.y - hero.body.h * 0.7 > hookY - 2, 'the hero climbed past the hook');
+    assert(crate.y > 3 * TILE && crate.y < 6 * TILE - 40, `the crate did not stay on its rope with the hero on it (y ${crate.y.toFixed(0)}, was ${rest.toFixed(0)})`);
+    runWorld(world, { vertical: 1 }, 30);
+    const low = hero.body.y;
+    runWorld(world, i => ({ jumpPressed: i === 0, dir: -1 }), 90);
+    assert(!hero.rope && hero.body.grounded && hero.body.x < crate.x - 30, `the hero did not let go and land to the left (rope ${Boolean(hero.rope)}, x ${hero.body.x.toFixed(0)}, was at y ${low.toFixed(0)})`);
+  }],
+  ['a saved game puts a hung thing back where it had swung to, still on its rope', () => {
+    const map = ['S...............', '....########....', '................', '................', '................', '################'];
+    const things = [{ type: 'object', id: 'crate', col: 8, row: 2, physical: true, material: 'stone', hang: { by: 'rope', col: 8, row: 1 } }];
+    const world = scene(map, things), crate = crateOf(world);
+    world.hero.placeAt(1 * TILE, 5 * TILE);
+    runWorld(world, {}, 30);
+    world.physics.knock(crate.thing, crate.thing.last.x, crate.thing.last.y, 1, 0, 30);
+    runWorld(world, {}, 14);
+    const snap = JSON.parse(JSON.stringify(world.snapshot())), where = { x: crate.x, y: crate.y };
+    assert(Math.abs(where.x - (8 * TILE + 48)) > 8, 'the test is wrong: the crate has not swung');
+    const again = scene(map, things);
+    again.restore(snap);
+    const back = crateOf(again);
+    assert(near(back.x, where.x, 1.5) && near(back.y, where.y, 1.5), `the hung crate was not put back (${back.x.toFixed(1)}, ${back.y.toFixed(1)} against ${where.x.toFixed(1)}, ${where.y.toFixed(1)})`);
+    runWorld(again, {}, 400);
+    assert(back.y < 5 * TILE - 40, 'the loaded crate fell off its rope');
+  }],
+  ['a conveyor carries the hero, an enemy and a crate along; a trampoline throws the hero higher than a jump', () => {
+    const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 5, row: 2, physical: true }, { type: 'enemy', id: 'dummy', col: 6, row: 2 }],
+      { physics: { conveyors: [{ col: 3, row: 3, cols: 6, dir: 'right' }], trampolines: [{ col: 12, row: 3 }] }, enemy: fakeEnemy({}, STILL) });
+    const hero = world.hero, crate = crateOf(world), enemy = world.enemies[0];
+    hero.placeAt(3.5 * TILE, 3 * TILE);
+    runWorld(world, {}, 30);
+    const top = 4 * TILE - 14;
+    assert(near(hero.body.y, top, 1) && hero.body.grounded, `the hero is not standing on the belt (y ${hero.body.y.toFixed(0)}, belt top ${top})`);
+    const h0 = hero.body.x, c0 = crate.x, e0 = enemy.body.x;
+    runWorld(world, {}, 30);
+    assert(near(hero.body.x - h0, 72, 8), `expected the hero carried about 72 px in half a second, got ${(hero.body.x - h0).toFixed(0)}`);
+    assert(enemy.body.x > e0 + 40, `the enemy was not carried (${(enemy.body.x - e0).toFixed(0)} px)`);
+    assert(crate.x > c0 + 20, `the crate was not carried (${(crate.x - c0).toFixed(0)} px)`);
+    // Trampoline.
+    hero.placeAt(12.5 * TILE, top - 4);
+    let highest = top;
+    runWorld(world, {}, 120, () => { highest = Math.min(highest, hero.body.y); });
+    assert(top - highest > 200, `the trampoline threw the hero only ${(top - highest).toFixed(0)} px up`);
+  }],
+  ['a trapdoor is a floor until its signal comes on, then it and whoever is on it fall', () => {
+    const map = ['S........', '.........', '.........', '###...###', '.........', '.........', '#########'];
+    const world = scene(map, [{ type: 'object', id: 'crate', col: 4, row: 2, physical: true }], { physics: { trapdoors: [{ col: 3, row: 3, cols: 3, signal: 1 }] } }), hero = world.hero, crate = crateOf(world);
+    hero.placeAt(3.5 * TILE, 3 * TILE);
+    runWorld(world, {}, 60);
+    assert(hero.body.grounded && near(hero.body.y, 3 * TILE, 1) && crate.y < 3 * TILE + 2, 'the trapdoor did not hold the hero and the crate up');
+    world.physics.setSignal(1);
+    const fell = count(world, 'trapdoor', 120);
+    assert(fell === 1 && world.physics.trapdoors[0].open, 'the trapdoor did not open on its signal');
+    assert(near(hero.body.y, 6 * TILE, 1) && crate.y > 5 * TILE, `the hero and the crate did not fall through (hero y ${hero.body.y.toFixed(0)}, crate ${crate.y.toFixed(0)})`);
+    assert(world.physics.trapdoors[0].at.y > 3 * TILE + 60, `the trapdoor itself did not fall (it is at y ${world.physics.trapdoors[0].at.y.toFixed(0)})`);
+  }],
+  ['a lift goes there and back and carries the hero up; one that waits for a signal waits', () => {
+    const map = ['S........', '.........', '.........', '.........', '.........', '.........', '#########'];
+    const world = scene(map, [], { physics: { lifts: [{ col: 3, row: 5, to: { col: 3, row: 2 }, speed: 120 }, { col: 6, row: 5, to: { col: 6, row: 2 }, signal: 3 }] } }), hero = world.hero;
+    const [lift, waiting] = world.physics.lifts;
+    hero.placeAt(3.5 * TILE, lift.top.t);
+    let highest = hero.body.y, onIt = 0, lowestAfter = 0, reached = false;
+    runWorld(world, {}, 420, () => {
+      highest = Math.min(highest, hero.body.y);
+      if (near(hero.body.y, lift.top.t, 2)) onIt++;
+      if (hero.body.y < 2 * TILE + 30) reached = true;
+      if (reached) lowestAfter = Math.max(lowestAfter, hero.body.y);
+    });
+    assert(reached, `the lift did not carry the hero up three tiles (highest ${(5 * TILE - highest).toFixed(0)} px up)`);
+    assert(onIt > 400, `the hero did not stay on the lift (${onIt} of 420 steps)`);
+    assert(lowestAfter > 2 * TILE + 120, 'the lift did not come back down');
+    assert(near(waiting.top.t, 5 * TILE, 3), 'the waiting lift moved before its signal');
+    world.physics.setSignal(3);
+    runWorld(world, {}, 120);
+    assert(waiting.top.t < 5 * TILE - 40, 'the waiting lift did not start on its signal');
+  }],
+  ['a timer turns its signal on after its time; fog hides the hero from an enemy; a heater melts ice and a cold level keeps it', () => {
+    const timed = scene(OPEN, [], { physics: { timers: [{ seconds: 2, signal: 1 }] } });
+    runWorld(timed, {}, 100);
+    assert(!timed.physics.signals[1], 'the timer went off early');
+    runWorld(timed, {}, 30);
+    assert(timed.physics.signals[1], 'the timer did not go off');
+    const foggy = scene(OPEN, [{ type: 'enemy', id: 'dummy', col: 8, row: 3 }], { physics: { fog: [{ col: 5, row: 2, cols: 2, rows: 2 }] }, enemy: fakeEnemy({}, STILL) });
+    foggy.hero.placeAt(4.6 * TILE, 4 * TILE);
+    const enemy = foggy.enemies[0];
+    assert(!enemy.canSee(foggy.level, foggy.hero, foggy.physics) && enemy.canSee(foggy.level, foggy.hero, null), 'the enemy saw through the fog');
+    foggy.hero.placeAt(7.5 * TILE, 4 * TILE);
+    assert(enemy.canSee(foggy.level, foggy.hero, foggy.physics), 'the enemy cannot see a hero on its own side of the fog');
+    const ice = (physics) => {
+      const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 6, row: 3, physical: true, material: 'ice' }], { physics });
+      world.hero.placeAt(1 * TILE, 4 * TILE);
+      const crate = crateOf(world), h0 = crate.thing.hh;
+      runWorld(world, {}, 60 * 20, w => { w.events.length = 0; });
+      return crate.gone ? 0 : crate.thing.hh / h0;
+    };
+    const room = ice({}), heated = ice({ heaters: [{ col: 7, row: 3 }] }), cold = ice({ temperature: 20 });
+    assert(cold === 1, `ice melted in a freezing level (${cold.toFixed(2)} left)`);
+    assert(room < 1 && heated < room, `expected ice to melt at room warmth and faster by a heater, got ${room.toFixed(2)} and ${heated.toFixed(2)} left`);
+  }],
+);

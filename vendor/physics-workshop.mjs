@@ -6230,6 +6230,10 @@ var js = class {
 		let a = i.getPosition(), o = t - a.x, s = n - a.y;
 		Math.hypot(o, s) > 2 ? (i.setTransform(new m(t, n), i.getAngle()), i.setLinearVelocity(new m(0, 0))) : i.setLinearVelocity(new m(o / r, s / r)), i.setAwake(!0);
 	}
+	move(e, t, n, r) {
+		let i = this.bodies.get(e);
+		i && (i.setTransform(new m(t, n), r), i.setLinearVelocity(new m(0, 0)), i.setAngularVelocity(0), i.setAwake(!0));
+	}
 	push(e, t, n, r) {
 		let i = this.bodies.get(e);
 		i && i.isDynamic() && i.applyForce(new m(t, n), r ? new m(r.x, r.y) : i.getWorldCenter(), !0);

@@ -76,6 +76,8 @@ export class WorldView {
       view.show(object.pose.slot, object.pose.frame, object.x, object.y, 1);
       // Things the physics moves can be tipped over; everything else stands upright.
       view.sprite.rotation = object.angle ?? 0;
+      // A round thing is drawn end-on by drawElements, as a barrel on its side is seen: its upright picture is hidden.
+      if (object.thing?.round) view.sprite.visible = false;
       // Burning: charred, and smaller as it burns away.
       view.sprite.tint = object.burning ? 0x7a5a4a : 0xffffff;
       if (object.shrink && object.shrink < 1) view.sprite.scale.set(view.sprite.scale.x * object.shrink, view.sprite.scale.y * object.shrink);
@@ -344,6 +346,53 @@ export class WorldView {
         const x = x0 + sx * along + (sx ? 0 : side), y = y0 + sy * along + (sy ? 0 : side);
         g.moveTo(x, y).lineTo(x + sx * len, y + sy * len).stroke({ color: 0xdfe9f2, alpha: 0.35 * (1 - along / 336), width: 2 });
       }
+    }
+    // Fog and smoke: soft banks that drift on the spot.
+    for (const c of physics.clouds) {
+      const r = c.rect, fog = c.kind === 'fog', n = Math.max(4, Math.round((r.r - r.l) * (r.b - r.t) / 5200));
+      for (let i = 0; i < n; i++) {
+        const frac = (q) => q - Math.floor(q), u = frac(Math.sin(i * 12.9898 + 1.3) * 43758.5453), v = frac(Math.sin(i * 78.233 + 2.1) * 12345.678);
+        const x = r.l + (r.r - r.l) * u + Math.sin(t * 0.5 + i) * 14, y = r.t + (r.b - r.t) * v + Math.cos(t * 0.4 + i * 1.7) * (fog ? 6 : 12);
+        g.circle(x, y, 46).fill({ color: fog ? 0xdde6ee : 0x4a4d52, alpha: fog ? 0.2 : 0.26 });
+      }
+    }
+    // Heaters: a grille that glows when it is on.
+    for (const h of physics.heaters) {
+      const r = h.rect, on = h.signal === undefined || physics.signals[h.signal];
+      if (on) g.circle((r.l + r.r) / 2, (r.t + r.b) / 2, 40 + Math.sin(t * 5) * 3).fill({ color: 0xff8a3c, alpha: 0.16 });
+      g.rect(r.l, r.t, r.r - r.l, r.b - r.t).fill({ color: 0x3a3230 }).stroke({ color: 0x15181c, width: 2 });
+      for (let i = 1; i < 5; i++) g.moveTo(r.l + 5, r.t + (r.b - r.t) * i / 5).lineTo(r.r - 5, r.t + (r.b - r.t) * i / 5).stroke({ color: on ? 0xff7a2a : 0x6a5a55, width: 3 });
+    }
+    // Conveyors: a belt with ribs that run the way it carries.
+    for (const c of physics.conveyors) {
+      const r = c.rect;
+      g.rect(r.l, r.t, r.r - r.l, r.b - r.t).fill({ color: 0x2b2f33 }).stroke({ color: 0x0f1113, width: 2 });
+      const off = ((t * 144 * c.dir) % 24 + 24) % 24;
+      for (let x = r.l + off; x < r.r - 2; x += 24) g.moveTo(x, r.t + 2).lineTo(x, r.b - 2).stroke({ color: 0x8a939b, width: 3 });
+    }
+    // Trampolines: a red pad on two short legs.
+    for (const tr of physics.trampolines) {
+      const r = tr.rect;
+      g.rect(r.l + 6, r.t, r.r - r.l - 12, 6).fill({ color: 0xd6453d }).stroke({ color: 0x5a1814, width: 2 });
+      g.rect(r.l + 10, r.t + 6, 6, r.b - r.t - 6).fill({ color: 0x4a5560 });
+      g.rect(r.r - 16, r.t + 6, 6, r.b - r.t - 6).fill({ color: 0x4a5560 });
+    }
+    // Lifts: a steel slab.
+    for (const l of physics.lifts) g.rect(l.top.l, l.top.t, l.top.r - l.top.l, l.top.b - l.top.t).fill({ color: 0x7b8791 }).stroke({ color: 0x1c2228, width: 2 });
+    // Trapdoors: planks, where they are now (falling and turning once let go).
+    for (const d of physics.trapdoors) {
+      const hw = (d.rect.r - d.rect.l) / 2, hh = (d.rect.b - d.rect.t) / 2, c = Math.cos(d.at.angle), n = Math.sin(d.at.angle);
+      const corner = (sx, sy) => [d.at.x + sx * hw * c - sy * hh * n, d.at.y + sx * hw * n + sy * hh * c];
+      g.poly([...corner(-1, -1), ...corner(1, -1), ...corner(1, 1), ...corner(-1, 1)]).fill({ color: 0x8a6a42 }).stroke({ color: 0x3a2a16, width: 2 });
+    }
+    // Round things: a barrel seen end-on, turning as it rolls.
+    for (const thing of physics.things.values()) {
+      if (!thing.round) continue;
+      const x = thing.last.x, y = thing.last.y, r = thing.hw, burning = thing.burning;
+      g.circle(x, y, r).fill({ color: burning ? 0x5a3f30 : 0x9a6b3c }).stroke({ color: 0x3a2a16, width: 3 });
+      g.circle(x, y, r * 0.72).stroke({ color: 0x6f4a26, width: 2 });
+      for (let i = 0; i < 3; i++) { const a = thing.angle + i * Math.PI / 3, c = Math.cos(a) * r * 0.92, n = Math.sin(a) * r * 0.92; g.moveTo(x - c, y - n).lineTo(x + c, y + n).stroke({ color: 0x5a3c1e, width: 2 }); }
+      g.circle(x, y, r * 0.14).fill({ color: 0x3a2a16 });
     }
     // Pressure plates: a slab on the floor, lower and lit when something is on it.
     for (const p of physics.plates) {

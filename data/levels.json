@@ -36,6 +36,11 @@
       "description": "Machines: a plate that opens a gate, a barrel that rolls, a block on a rope and a crate on a spring, a lever that turns on a tap, a plate that must be held down to work a magnet, and a pair of gears."
     },
     {
+      "id": "works",
+      "file": "../levels/works.json",
+      "description": "More machines: a conveyor, a trampoline up to a ledge, a lift to a higher one with a trapdoor in it, a bank of fog with a skeleton beyond, a rope to climb, and a heater melting a block of ice."
+    },
+    {
       "id": "arena-dragon",
       "file": "../levels/arena-dragon.json",
       "description": "A boss fight with the Undead Dragon: bite, tail sweep, gravefire breath and a dive."

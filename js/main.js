@@ -594,6 +594,7 @@ function playCues(world) {
       case 'burnt': cue = 'break'; break;
       case 'douse': cue = 'land'; break;
       case 'plate': cue = 'lever'; break;
+      case 'trapdoor': cue = 'gate'; break;
       case 'ability': cue = ABILITY_CUE[e.kind]; break;
       case 'teleport': cue = 'teleport'; break;
       case 'damage': cue = e.team === 'hero' ? 'hurt' : 'hit'; break;

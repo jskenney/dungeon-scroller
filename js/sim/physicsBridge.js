@@ -76,6 +76,15 @@ const SPELL_ROOM = 150;
 const GEAR_TORQUE = 60;
 /** Magnets are this many times the engine's usual strength: at a tile's distance the usual pull cannot overcome a steel crate's grip on the floor. */
 const MAGNET_TIMES = 6;
+/** How thick the slab of a conveyor, a trampoline, a trapdoor or a lift is (px). */
+const SLAB = 14;
+/** How fast a conveyor carries what is on it (px/s): the engine's 3 m/s. */
+const BELT_SPEED = 3 * PX_PER_M;
+/** How fast a hero leaves a trampoline (px/s upwards), and a lift's speed if the level gives none (px/s). */
+export const BOUNCE = 1100;
+const LIFT_SPEED = 80;
+/** How near a rope a hero has to be to take hold of it (px). */
+const ROPE_REACH = 16;
 const signalOf = (v) => (Number.isInteger(v) && v >= 0 && v < SIGNALS ? v : undefined);
 
 const STILL_AIR = Object.freeze({ x: 0, y: 0 });
@@ -150,8 +159,68 @@ export class PhysicsBridge {
       doc.joints.push({ id: `@axle${i}`, type: 'revolute', a: id, b: null, anchor: [mx(x), my(y)],
         params: driven ? { motor: true, motorSpeed: -g.speed,          // the engine counts anticlockwise as seen on screen; a level's speed is clockwise
            maxTorque: GEAR_TORQUE, ...(signalOf(g.signal) !== undefined ? { waitFor: signalOf(g.signal) } : {}) } : {} });
-      return { id, x, y, r, angle: 0 };
+      // The top of a gear can be stood on; it carries whoever does the way it turns.
+      const top = { l: x - r * 0.5, t: y - r - 4, r: x + r * 0.5, b: y - r + 8, kind: 'platform' };
+      level.dynamic.push(top);
+      return { id, x, y, r, angle: 0, spin: 0, top, dx: 0, dy: 0 };
     });
+    // ---- warmth: the level's temperature (66 °F unless told), and heaters, which melt ice near them and set alight what can burn
+    if (Number.isFinite(settings.temperature)) doc.world.temperature = Math.max(-60, Math.min(250, settings.temperature));
+    /** Heaters: {rect, signal} in pixels. */
+    this.heaters = (settings.heaters ?? []).map((h, i) => {
+      const x = (h.col + 0.5) * TILE, y = (h.row + 0.5) * TILE, rect = { l: x - 22, t: y - 22, r: x + 22, b: y + 22 };
+      doc.bodies.push({ id: `@heater${i}`, kind: 'fixed', material: 'steel', shapes: [box(rect)], pose: centre(rect), props: { role: 'heater', signal: signalOf(h.signal) } });
+      return { rect, signal: signalOf(h.signal) };
+    });
+    // ---- fog and smoke: nothing to the engine; they hide the hero from enemies
+    /** Clouds: {rect, kind: 'fog' | 'smoke'} in pixels. */
+    this.clouds = [...(settings.fog ?? []).map(c => ({ ...c, kind: 'fog' })), ...(settings.smoke ?? []).map(c => ({ ...c, kind: 'smoke' }))]
+      .map(c => ({ kind: c.kind, rect: { l: c.col * TILE, t: c.row * TILE, r: (c.col + (c.cols ?? 1)) * TILE, b: (c.row + (c.rows ?? 1)) * TILE } }));
+    /** Flat things the game's own collision stands people on, which are not tiles: each {rect} is in level.dynamic. */
+    const slab = (col, row, cols, atTop) => atTop
+      ? { l: col * TILE, t: row * TILE, r: (col + cols) * TILE, b: row * TILE + SLAB }
+      : { l: col * TILE, t: (row + 1) * TILE - SLAB, r: (col + cols) * TILE, b: (row + 1) * TILE };
+    // ---- conveyors: a belt on the floor of its tiles that carries along whatever is on it
+    /** Conveyors: {rect, dir: 1 | -1} in pixels. */
+    this.conveyors = (settings.conveyors ?? []).map((c, i) => {
+      const rect = slab(c.col, c.row, c.cols ?? 1, false), dir = c.dir === 'left' ? -1 : 1;
+      doc.bodies.push({ id: `@belt${i}`, kind: 'fixed', material: 'rubber', shapes: [box(rect)], pose: centre(rect), props: { role: 'conveyor', dir: dir > 0 ? 0 : 2 } });
+      level.dynamic.push({ ...rect, kind: 'solid' });
+      return { rect, dir };
+    });
+    // ---- trampolines: a springy pad on the floor of its tile
+    /** Trampolines: {rect} in pixels. */
+    this.trampolines = (settings.trampolines ?? []).map((t, i) => {
+      const rect = slab(t.col, t.row, t.cols ?? 1, false);
+      doc.bodies.push({ id: `@tramp${i}`, kind: 'fixed', material: 'rubber', shapes: [box(rect)], pose: centre(rect), props: { role: 'trampoline' } });
+      level.dynamic.push({ ...rect, kind: 'solid' });
+      return { rect };
+    });
+    // ---- trapdoors: a slab across the top of its tiles that holds until its signal comes on, then falls
+    /** Trapdoors: {id, rect, signal, open, solid, at} in pixels. */
+    this.trapdoors = (settings.trapdoors ?? []).map((t, i) => {
+      const rect = slab(t.col, t.row, t.cols ?? 1, true), id = `@trap${i}`, solid = { ...rect, kind: 'solid' };
+      // (A little narrower in the engine than the gap it covers, so that it drops cleanly and does not wedge.)
+      const loose = { ...rect, l: rect.l + 3, r: rect.r - 3 };
+      doc.bodies.push({ id, kind: 'dynamic', material: 'wood', shapes: [box(loose)], pose: centre(loose), props: { role: 'trapdoor', signal: signalOf(t.signal) ?? 0 } });
+      level.dynamic.push(solid);
+      return { id, rect, signal: signalOf(t.signal) ?? 0, open: false, solid, at: { x: (rect.l + rect.r) / 2, y: (rect.t + rect.b) / 2, angle: 0 } };
+    });
+    // ---- lifts: a slab that travels between its tile and another, there and back, for ever (or while its signal is on)
+    /** Lifts: {id, hw, hh, top, dx, dy, last} in pixels. `top` is a one-way platform in level.dynamic. */
+    this.lifts = (settings.lifts ?? []).map((l, i) => {
+      const rect = slab(l.col, l.row, l.cols ?? 1, true), id = `@lift${i}`, c = centre(rect);
+      const to = { x: c.x + mx((l.to.col - l.col) * TILE), y: c.y - mx((l.to.row - l.row) * TILE) };
+      doc.bodies.push({ id, kind: 'dynamic', material: 'steel', shapes: [box(rect)], pose: c });
+      doc.joints.push({ id: `@rail${i}`, type: 'slider', a: id, b: null, anchor: [c.x, c.y], anchorB: [to.x, to.y],
+        params: { motor: true, motorSpeed: mx(l.speed ?? LIFT_SPEED), piston: true, ...(signalOf(l.signal) !== undefined ? { waitFor: signalOf(l.signal) } : {}) } });
+      const top = { l: rect.l, t: rect.t, r: rect.r, b: rect.b, kind: 'platform' };
+      level.dynamic.push(top);
+      return { id, hw: (rect.r - rect.l) / 2, hh: SLAB / 2, top, dx: 0, dy: 0, last: { x: (rect.l + rect.r) / 2, y: (rect.t + rect.b) / 2 } };
+    });
+    // ---- timers: turn a signal on for good so many seconds after the level starts
+    this.timers = (settings.timers ?? []).map(t => ({ seconds: Math.max(0, t.seconds ?? 0), signal: signalOf(t.signal) ?? 0 }));
+    this.clock = 0;
     // ---- pressure plates: on the floor of their tile. Each turns a signal on: for good once pressed, or (hold) only while something is on it.
     /** Plates: {rect, signal, hold, down} in pixels. */
     this.plates = (settings.plates ?? []).map(p => ({ rect: { l: p.col * TILE + 8, t: (p.row + 1) * TILE - PLATE_DEPTH, r: (p.col + 1) * TILE - 8, b: (p.row + 1) * TILE }, signal: signalOf(p.signal) ?? 0, hold: Boolean(p.hold), down: false }));
@@ -201,9 +270,12 @@ export class PhysicsBridge {
 
   /** Is there a thing anywhere on the straight line between two spots? Looked at every 8 px, so that nothing as wide as that is missed. */
   blocksLine(x0, y0, x1, y1) {
-    if (!this.things.size) return false;
+    if (!this.things.size && !this.clouds.length) return false;
     const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 8));
-    for (let i = 1; i < n; i++) if (this.thingAt(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)) return true;
+    for (let i = 1; i < n; i++) {
+      const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n;
+      if (this.thingAt(x, y) || this.clouds.some(c => x > c.rect.l && x < c.rect.r && y > c.rect.t && y < c.rect.b)) return true;
+    }
     return false;
   }
 
@@ -285,15 +357,59 @@ export class PhysicsBridge {
    */
   ride(body) {
     if (!body.grounded) return null;
-    for (const thing of this.things.values()) {
-      const top = thing.top;
-      if (!top || body.x < top.l - 1 || body.x > top.r + 1 || Math.abs(body.y - (top.t - thing.dy)) > 3) continue;
-      body.x += thing.dx;
+    for (const c of this.carriers()) {
+      const top = c.top;
+      if (body.x + body.w / 2 <= top.l || body.x - body.w / 2 >= top.r || Math.abs(body.y - (top.t - c.dy)) > 3) continue;
+      if (c.bouncy) return null;
+      const x = body.x + c.dx;
+      if (isFree(this.level, x, top.t, body.w, body.h)) body.x = x;
       body.y = top.t;
-      this.presses.push({ id: thing.id, weight: HERO_DENSITY * mx(body.w) * mx(body.h) * 9.8, x: mx(body.x), y: my(body.y) });
-      return thing;
+      if (c.id) this.presses.push({ id: c.id, weight: HERO_DENSITY * mx(body.w) * mx(body.h) * 9.8, x: mx(body.x), y: my(body.y) });
+      return c.thing ?? c;
     }
     return null;
+  }
+
+  /**
+   * Everything with a top that carries whoever stands on it: things lying square, lifts, the tops of
+   * gears, conveyors and trampolines. Each is {top, dx, dy}, how far the top moved this step, with
+   * `id` where the engine should feel the weight, `thing` for a level's object, `bouncy` for a trampoline.
+   */
+  *carriers() {
+    for (const thing of this.things.values()) if (thing.top) yield { top: thing.top, dx: thing.dx, dy: thing.dy, id: thing.id, thing };
+    for (const l of this.lifts) yield { top: l.top, dx: l.dx, dy: l.dy, id: l.id };
+    for (const g of this.gears) yield { top: g.top, dx: g.dx, dy: 0, id: null };
+    for (const c of this.conveyors) yield { top: { l: c.rect.l, r: c.rect.r, t: c.rect.t }, dx: c.dir * BELT_SPEED * this.dt, dy: 0, id: null };
+    for (const t of this.trampolines) yield { top: { l: t.rect.l, r: t.rect.r, t: t.rect.t }, dx: 0, dy: 0, id: null, bouncy: true };
+  }
+
+  /**
+   * A rope within reach of a spot, for a hero to take hold of: the thing it holds up, and how far
+   * down it (0 at the hook, 1 at the thing) the spot is. Null if there is none.
+   */
+  ropeNear(x, y) {
+    for (const thing of this.things.values()) {
+      if (thing.hung?.by !== 'rope') continue;
+      const end = this.ropeEnd(thing), h = thing.hung;
+      if (y < Math.min(h.y, end.y) || y > Math.max(h.y, end.y)) continue;
+      const t = (y - h.y) / ((end.y - h.y) || 1);
+      if (Math.abs(h.x + (end.x - h.x) * t - x) <= ROPE_REACH) return { thing, t: Math.max(0.05, Math.min(1, t)) };
+    }
+    return null;
+  }
+
+  /** Where a hung thing's rope or spring meets it, in pixels. */
+  ropeEnd(thing) {
+    const h = thing.hung, c = Math.cos(thing.angle), n = Math.sin(thing.angle);
+    return { x: thing.last.x + h.dx * c - h.dy * n, y: thing.last.y + h.dx * n + h.dy * c };
+  }
+
+  /** The spot a share of the way down a thing's rope, and the weight of whoever is holding on there felt by the thing. */
+  onRope(thing, t, body) {
+    if (!this.things.has(thing.id) || !thing.hung) return null;
+    const end = this.ropeEnd(thing), h = thing.hung;
+    this.presses.push({ id: thing.id, weight: HERO_DENSITY * mx(body.w) * mx(body.h) * 9.8, x: mx(end.x), y: my(end.y) });
+    return { x: h.x + (end.x - h.x) * t, y: h.y + (end.y - h.y) * t, length: Math.hypot(end.x - h.x, end.y - h.y) };
   }
 
   /** Hand an object over to the engine. Its box in data/objects.json is its shape. */
@@ -465,6 +581,8 @@ export class PhysicsBridge {
       if (p.down) now[p.signal] = true;
     }
     this.standers.length = 0;
+    this.clock += dt;
+    for (const t of this.timers) if (this.clock >= t.seconds) { this.latched[t.signal] = true; now[t.signal] = true; }
     for (let i = 0; i < SIGNALS; i++) {
       if (now[i] !== this.signals[i]) { this.signals[i] = now[i]; this.engine.signal(i, now[i]); this.events.push({ type: 'signal', signal: i, on: now[i] }); }
     }
@@ -508,7 +626,21 @@ export class PhysicsBridge {
       thing.burning = thing.object.burning = now;
     }
     this.loose = this.engine.drops();
-    for (const g of this.gears) { const s = this.engine.get(g.id); if (s) g.angle = -s.angle; }
+    for (const g of this.gears) { const s = this.engine.get(g.id); if (s) { g.angle = -s.angle; g.spin = -s.omega; g.dx = g.spin * g.r * dt; } }
+    // Lifts: where each has got to, and its top moved with it.
+    for (const l of this.lifts) {
+      const s = this.engine.get(l.id);
+      if (!s) continue;
+      const x = px(s.x), y = py(s.y);
+      l.dx = x - l.last.x; l.dy = y - l.last.y; l.last = { x, y };
+      Object.assign(l.top, { l: x - l.hw, t: y - l.hh, r: x + l.hw, b: y + l.hh });
+    }
+    // Trapdoors: one whose signal has come on is no longer a floor, and falls.
+    for (const t of this.trapdoors) {
+      if (!t.open && this.signals[t.signal]) { t.open = true; const i = this.level.dynamic.indexOf(t.solid); if (i >= 0) this.level.dynamic.splice(i, 1); this.events.push({ type: 'trapdoor', x: t.at.x, y: t.at.y }); }
+      const s = t.open ? this.engine.get(t.id) : null;
+      if (s) t.at = { x: px(s.x), y: py(s.y), angle: -s.angle };
+    }
 
     // ---- bring the objects back
     for (const thing of this.things.values()) {
@@ -572,15 +704,19 @@ export class PhysicsBridge {
 
     // ---- carry the hero on whatever it stands on
     this.standingOn = null;
+    this.bounced = false;
     if (!hero.dead && b.grounded) {
-      for (const thing of this.things.values()) {
-        const top = thing.top;
-        if (!top || b.x < top.l - 1 || b.x > top.r + 1) continue;
+      for (const c of this.carriers()) {
+        const top = c.top;
+        // Any part of the feet on it counts, as it does for standing.
+        if (b.x + b.w / 2 <= top.l || b.x - b.w / 2 >= top.r) continue;
         // It was standing on this top before the top moved.
-        if (Math.abs(b.y - (top.t - thing.dy)) > 3) continue;
-        b.x += thing.dx;
+        if (Math.abs(b.y - (top.t - c.dy)) > 3) continue;
+        if (c.bouncy) { this.bounced = true; break; }
+        const x = b.x + c.dx;
+        if (isFree(this.level, x, top.t, b.w, b.h)) b.x = x;
         b.y = top.t;
-        this.standingOn = thing;
+        if (c.thing) this.standingOn = c.thing;
         break;
       }
     }
@@ -733,8 +869,9 @@ export class PhysicsBridge {
   /** Put a thing back where a saved game had it, at rest. */
   place(object, at, material = 'wood') {
     const thing = object.thing;
-    // (A thing that hangs stays where the level hung it: taking it out of the engine would cut its rope.)
-    if (!thing || thing.hung) return;
+    if (!thing) return;
+    // A thing that hangs is moved where it was, still on its rope; the rest are made afresh there.
+    if (thing.hung) { this.engine.move(thing.id, mx(at.x), my(at.y), -(at.angle ?? 0)); thing.last = { x: at.x, y: at.y }; this.readBack(thing); thing.dx = thing.dy = 0; return; }
     this.engine.remove(thing.id);
     this.engine.add({ id: thing.id, kind: 'dynamic', material, shapes: [thing.round ? { type: 'circle', r: mx(thing.hw) } : { type: 'box', hw: mx(thing.hw), hh: mx(thing.hh) }], pose: { x: mx(at.x), y: my(at.y), angle: -(at.angle ?? 0) } });
     thing.last = { x: at.x, y: at.y };

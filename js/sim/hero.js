@@ -5,7 +5,7 @@
 //   { dir: -1|0|1, vertical: -1|0|1, run, jumpHeld, jumpPressed, down,
 //     attack1, attack2, attack3, teleport, fly }      (the last six are presses)
 
-import { PIN_WEIGHT } from './physicsBridge.js';
+import { PIN_WEIGHT, BOUNCE } from './physicsBridge.js';
 import { Actor, overlap } from './actor.js';
 import { moveBody, isFree } from './physics.js';
 import { Projectile } from './projectile.js';
@@ -29,6 +29,8 @@ const LEAP_SHARE = 0.85;
 /** How long a hero can stay right under water before it starts to drown (s), and how fast breath comes back in air. */
 export const BREATH = 8;
 const BREATH_BACK = 4;
+/** How fast a hero climbs a rope (px/s). */
+const CLIMB = 110;
 /** How much of the wind's speed a hero is carried at, on the ground and in the air, and how strongly an up- or down-draught takes hold of one in the air (per second). */
 const WIND_GROUND = 0.2, WIND_AIR = 0.5, DRAUGHT = 12;       // a jump from the surface is this share of a jump from the ground
 
@@ -322,8 +324,32 @@ export class Hero extends Actor {
     this.coyote = b.grounded ? COYOTE : Math.max(0, this.coyote - dt);
     this.jumpBuffer = intents.jumpPressed ? JUMP_BUFFER : Math.max(0, this.jumpBuffer - dt);
 
+    // A trampoline under the feet throws the hero up, higher than a jump.
+    if (world.physics?.bounced && !this.dead && !this.flying) { b.vy = -BOUNCE; b.grounded = false; this.coyote = 0; this.sprung = true; world.physics.bounced = false; this.events.push({ type: 'jump' }); }
+    // Ropes: up beside one takes hold of it. On a rope, up and down climb, and jump lets go.
+    if (this.rope && (this.dead || this.flying || this.teleporting || this.stun > 0)) this.rope = null;
+    if (!this.rope && world.physics && intents.vertical < 0 && !busy && !this.flying && !this.dead && (this.ropeRest ?? 0) <= 0) {
+      const near = world.physics.ropeNear(b.x, b.y - b.h * 0.7);
+      if (near) { this.rope = near; this.crouching = false; this.running = false; }
+    }
+    this.ropeRest = Math.max(0, (this.ropeRest ?? 0) - dt);
+    const hold = this.rope ? world.physics.onRope(this.rope.thing, this.rope.t, b) : null;
+    if (this.rope && !hold) this.rope = null;
+
     if (this.teleporting) {
       b.vx = 0; b.vy = 0;
+    } else if (this.rope) {
+      this.rope.t = Math.max(0.05, Math.min(1, this.rope.t + intents.vertical * CLIMB * dt / Math.max(20, hold.length)));
+      // Hands on the rope, a little below the top of the head.
+      b.x = hold.x; b.y = hold.y + b.h * 0.7; b.vx = 0; b.vy = 0; b.grounded = false;
+      this.inWater = 0; this.swimming = false; this.pinned = false;
+      if (intents.dir) this.facing = intents.dir;
+      if (this.jumpBuffer > 0) {
+        // Let go with a hop the way it is facing or steering.
+        this.rope = null; this.ropeRest = 0.35; this.jumpBuffer = 0;
+        b.vy = -Math.sqrt(2 * this.gravity * move.jumpHeight * 0.7); b.vx = intents.dir * move.walkSpeed;
+        this.events.push({ type: 'jump' });
+      }
     } else if (this.flying) {
       this.flyTime += dt * 1000;
       const flySpeed = flight.speed * this.boost('moveSpeed');
@@ -409,7 +435,8 @@ export class Hero extends Actor {
           if (!b.grounded) b.vy += pull * dt;
         }
         // Releasing jump early cuts the rise short.
-        if (b.vy < 0 && !intents.jumpHeld && !(air?.y < 0)) b.vy += this.gravity * 1.5 * dt;        // (not when it is a fan that is lifting it)
+        if (b.vy >= 0) this.sprung = false;
+        if (b.vy < 0 && !intents.jumpHeld && !(air?.y < 0) && !this.sprung) b.vy += this.gravity * 1.5 * dt;        // (not when it is a fan that is lifting it)
         b.vy = Math.min(this.maxFall, b.vy + this.gravity * dt);
       }
     }
@@ -419,7 +446,7 @@ export class Hero extends Actor {
     this.pushing = cap !== null;
     if (cap !== null) b.vx = Math.max(-cap, Math.min(cap, b.vx));
 
-    const moved = moveBody(level, b, dt);
+    const moved = this.rope ? { landed: false, stepDy: 0 } : moveBody(level, b, dt);
     if (moved.landed) {
       if (this.flying) { if (intents.vertical > 0) this.flying = false; }
       else { this.landPose = LAND_POSE; this.events.push({ type: 'land' }); }
@@ -451,6 +478,8 @@ export class Hero extends Actor {
     } else if (this.action) {
       slot = this.action.slot;
       frame = sampleClip(clips[slot], this.action.t).frame;
+    } else if (this.rope) {
+      slot = 'jump'; frame = 3;
     } else if (this.flying) {
       if (this.flyTime < clipLength(clips.fly_up)) { slot = 'fly_up'; frame = sampleClip(clips.fly_up, this.flyTime).frame; }
       else if (intents.dir) slot = 'fly';
