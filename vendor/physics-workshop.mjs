@@ -6316,6 +6316,20 @@ var js = class {
 			body: t.id
 		}), !0;
 	}
+	relight(e) {
+		let t = this.blazes.find((t) => t.id === e);
+		return t ? (t.out = !1, !0) : !1;
+	}
+	blow(e, t, n, r, i) {
+		let a = this.fluid, o = 0;
+		for (let s = 0; s < a.count; s++) {
+			let c = Math.hypot(a.x[s] - e, a.y[s] - t);
+			if (c >= n) continue;
+			let l = 1 - c / n;
+			a.vx[s] = a.vx[s] + (r - a.vx[s]) * l, a.vy[s] = a.vy[s] + (i - a.vy[s]) * l, o++;
+		}
+		return o;
+	}
 	spray(e, t, n, r, i, a = 0) {
 		let o = 0;
 		i = Math.min(i, 900 - this.fluid.count + this.fluid.passing), this.fluid.makeRoom(i);

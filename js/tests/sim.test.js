@@ -2370,3 +2370,80 @@ tests.push(
     assert(ph.spray(10 * TILE, 1 * TILE, 0, 0, 6) === 6 && ph.loose.count === 900, 'a new splash found no room among old spell water');
   }],
 );
+
+// --------------------------------------- relighting, wind and fire and water, enemies' elements
+tests.push(
+  ['fire lights again a fire that water put out, once it has dried', () => {
+    const world = scene(OPEN, [], { physics: { fires: [{ col: 6, row: 3, inset: 40 }] } }), ph = world.physics;
+    world.hero.placeAt(1 * TILE, 4 * TILE);
+    shot(world, 'hero', 3 * TILE, 4 * TILE - 20, 500, { element: 'water' });
+    runWorld(world, {}, 60);
+    assert(ph.fires[0].out, 'the test is wrong: the fire is not out');
+    runWorld(world, {}, 16 * 60);
+    assert(ph.loose.count === 0, 'the test is wrong: the water has not dried up');
+    shot(world, 'hero', 3 * TILE, 4 * TILE - 20, 500, { element: 'fire' });
+    runWorld(world, {}, 60);
+    assert(!ph.fires[0].out && ph.flames.length === 1, 'a fire shot did not light the dry fire again');
+    // And the area spell does the same.
+    shot(world, 'hero', 3 * TILE, 4 * TILE - 20, 500, { element: 'water' });
+    runWorld(world, {}, 17 * 60);
+    assert(ph.fires[0].out, 'the test is wrong: the fire is not out the second time');
+    world.castElement('fire', { l: 6 * TILE - 30, t: 4 * TILE - 60, r: 6 * TILE + 30, b: 4 * TILE }, 1, 20);
+    runWorld(world, {}, 5);
+    assert(!ph.fires[0].out, 'the fire area spell did not light it again');
+  }],
+  ['a wind shot that passes through flames carries fire to a crate; one that does not, does not', () => {
+    const run = (fires) => {
+      const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 12, row: 3, physical: true }], { physics: { fires } });
+      world.hero.placeAt(1 * TILE, 4 * TILE);
+      runWorld(world, {}, 20);
+      const crate = crateOf(world);
+      shot(world, 'hero', 3 * TILE, 4 * TILE - 15, 500, { element: 'wind', pierce: false });
+      runWorld(world, {}, 120);
+      return crate.burning;
+    };
+    assert(run([{ col: 6, row: 3, inset: 40 }]) === true, 'wind through flames did not carry fire to the crate');
+    assert(run([]) === false, 'wind with no fire lit the crate');
+  }],
+  ['a gust over a fire fans it onto what is in the gust, and sends loose water flying', () => {
+    const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 7, row: 3, physical: true }], { physics: { fires: [{ col: 6, row: 3, inset: 40 }] } }), ph = world.physics;
+    world.hero.placeAt(1 * TILE, 4 * TILE);
+    runWorld(world, {}, 20);
+    const crate = crateOf(world);
+    assert(!crate.burning, 'the test is wrong: the crate caught by itself');
+    world.castElement('wind', { l: 6 * TILE, t: 4 * TILE - 70, r: 8 * TILE, b: 4 * TILE }, 1, 10);
+    runWorld(world, {}, 5);
+    assert(crate.burning, 'the gust did not fan the fire onto the crate');
+    // Water: a puddle of spell water, blown along.
+    const wet = scene(OPEN, []), w = wet.physics;
+    w.spray(6 * TILE, 4 * TILE - 20, 0, 0, 12);
+    runWorld(wet, {}, 60);
+    let before = 0; w.eachDrop(x => { before += x / 12; });
+    wet.castElement('wind', { l: 5 * TILE, t: 4 * TILE - 70, r: 7 * TILE, b: 4 * TILE }, 1, 10);
+    runWorld(wet, {}, 40);
+    let after = 0; w.eachDrop(x => { after += x / w.loose.count; });
+    assert(after > before + 40, `the gust did not move the water (${before.toFixed(0)} → ${after.toFixed(0)})`);
+  }],
+  ['enemies\' attacks with an element use it: a fire bolt lights a crate, a fire swing and a fire burst do too', () => {
+    const bolt = scene(OPEN, [{ type: 'object', id: 'crate', col: 4, row: 3, physical: true }]);
+    bolt.hero.placeAt(1 * TILE, 4 * TILE);
+    shot(bolt, 'enemy', 10 * TILE, 4 * TILE - 15, -500, { element: 'fire' });
+    runWorld(bolt, {}, 90);
+    assert(crateOf(bolt).burning, 'an enemy fire bolt did not light the crate');
+    const fiery = fakeEnemy({}, { ...STILL, attacks: { attack1: { type: 'melee', element: 'fire', damage: 8, cooldown: 1, weight: 1, box: { x: 8, y: -40, w: 30, h: 30 } } } });
+    const swing = scene(OPEN, [{ type: 'object', id: 'crate', col: 7, row: 3, physical: true }, { type: 'enemy', id: 'dummy', col: 7, row: 3 }], { enemy: fiery });
+    const enemy = swing.enemies[0], crate = crateOf(swing);
+    swing.hero.placeAt(1 * TILE, 4 * TILE);
+    runWorld(swing, {}, 30);
+    enemy.body.x = crate.rect().l - enemy.body.w / 2 - 4; enemy.facing = 1;
+    enemy.startAttack('attack1', { body: { x: enemy.body.x + 50 } });
+    runWorld(swing, {}, 120);
+    assert(crate.burning && crate.state === 'idle', `an enemy's fire swing did not light the crate (${crate.state}, burning ${crate.burning})`);
+    const burst = scene(OPEN, [{ type: 'object', id: 'crate', col: 6, row: 3, physical: true }]);
+    burst.hero.placeAt(1 * TILE, 4 * TILE);
+    runWorld(burst, {}, 20);
+    burst.projectiles.push(new Eruption({ team: 'enemy', x: crateOf(burst).x, y: 4 * TILE, damage: 4, delay: 0.1, element: 'fire' }));
+    runWorld(burst, {}, 30);
+    assert(crateOf(burst).burning, 'a burst of fire did not light the crate');
+  }],
+);

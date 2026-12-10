@@ -380,12 +380,16 @@ export class World {
   castElement(element, area, facing, damage) {
     const physics = this.physics, things = physics.thingsIn(area);
     if (element === 'fire') {
+      physics.relight(area);
       for (const thing of things) physics.kindle(thing);
     } else if (element === 'water') {
       const x = facing > 0 ? area.l + 10 : area.r - 10;
       physics.spray(x, (area.t + area.b) / 2, facing * 260, -60, WATER_WAVE);
     } else if (element === 'wind') {
-      for (const thing of things) physics.knock(thing, thing.last.x, thing.last.y, facing, -0.25, damage * 3);
+      // Wind fans flames: if there is fire in the area, everything in it that can burn catches. It also sends loose water flying.
+      const fanned = physics.inFlames(area);
+      for (const thing of things) { if (fanned) physics.kindle(thing); physics.knock(thing, thing.last.x, thing.last.y, facing, -0.25, damage * 3); }
+      physics.gust((area.l + area.r) / 2, (area.t + area.b) / 2, Math.max(area.r - area.l, area.b - area.t) * 0.75, facing * 420, -120);
     } else if (element === 'earth') {
       for (const thing of things) physics.knock(thing, thing.last.x, thing.last.y, facing * 0.3, -1, damage * 2.5);
     }

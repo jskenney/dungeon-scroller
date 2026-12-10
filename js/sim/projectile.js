@@ -8,6 +8,8 @@ let nextId = 1;
 const KNOCK_BY = { wind: 3, earth: 2.5 };
 /** How many drops of loose water a water shot leaves, and a water mage's wave. */
 const WATER_SHOT = 6;
+/** How far round itself a wind shot moves loose water (px). */
+const GUST_REACH = 40;
 export const WATER_WAVE = 12;
 
 export class Projectile {
@@ -44,8 +46,15 @@ export class Projectile {
     // A fire shot that flies into water goes out; a water shot that flies into flames bursts there.
     if (element === 'fire' && physics.wetAt(this.x, this.y)) { world.events.push({ type: 'douse', x: this.x, y: this.y }); this.gone = true; return; }
     if (element === 'water' && physics.inFlames(hitArea)) { this.burst(world); this.gone = true; return; }
-    // Fire sets alight what it hits, if that can burn: before the strike, which would break a crate first.
-    if (thing && element === 'fire') physics.kindle(thing);
+    // Wind that has passed through flames carries fire with it, and then lights what it hits as a fire shot does.
+    if (element === 'wind') {
+      if (!this.alight && physics.inFlames(hitArea)) this.alight = true;
+      physics.gust(this.x, this.y, GUST_REACH, this.vx * 0.6, this.vy * 0.6);
+    }
+    const lights = element === 'fire' || this.alight;
+    // Fire lights again a fire that water put out, and sets alight what it hits, if that can burn: before the strike, which would break a crate first.
+    if (lights) physics.relight(hitArea);
+    if (thing && lights) physics.kindle(thing);
     world.strike(this, hitArea, this.struck);
     if (thing) physics.knock(thing, this.x, this.y, this.vx, this.vy, (this.damage ?? 0) * (KNOCK_BY[element] ?? 1));
     // Each thing struck gets the impact picture; a piercing shot carries on.
@@ -74,7 +83,7 @@ export class Projectile {
 /** A burst that appears at a spot, warns for `delay` seconds, then damages what stands in it. */
 export class Eruption {
   constructor(o) {
-    Object.assign(this, { radius: 56, delay: 0.5, color: '#7fe3c8', effect: null }, o);
+    Object.assign(this, { radius: 56, delay: 0.5, color: '#7fe3c8', effect: null, element: null }, o);
     this.id = nextId++;
     this.kind = 'eruption';
     this.prev = { x: this.x, y: this.y };
@@ -92,6 +101,8 @@ export class Eruption {
       const tossed = world.physics?.thingsIn(area) ?? [];
       world.strike(this, area, new Set());
       for (const thing of tossed) world.physics.knock(thing, thing.last.x, thing.last.y, (thing.last.x - this.x) / this.radius, -1.5, (this.damage ?? 0) * 1.5);
+      // A burst of an element does that element's work too (a burst of fire lights what stands in it).
+      if (this.element && this.element !== 'earth' && world.physics) world.castElement(this.element, area, 1, this.damage ?? 0);
     }
     if (this.age > this.delay + 0.35) this.gone = true;
   }

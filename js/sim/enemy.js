@@ -143,11 +143,11 @@ export class Enemy extends Actor {
         for (let i = 0; i < count; i++) {
           const angle = aim + ((i - (count - 1) / 2) * (p.spread ?? 0) * Math.PI) / 180;
           world.projectiles.push(new Projectile({ team: 'enemy', owner: this, x, y, vx: Math.cos(angle) * p.speed, vy: Math.sin(angle) * p.speed,
-            range: p.range, damage, effect: attack.effect, sprite: p.sprite ?? null, color: this.g.color ?? '#7fe3c8' }));
+            range: p.range, damage, effect: attack.effect, sprite: p.sprite ?? null, color: this.g.color ?? '#7fe3c8', element: attack.element ?? null }));
         }
       } else if (e.type === 'spawn' && attack.type === 'eruption') {
         world.projectiles.push(new Eruption({ team: 'enemy', owner: this, x: hero.body.x, y: hero.body.y, radius: attack.radius, delay: attack.delay,
-          damage, effect: attack.effect, color: this.g.color ?? '#7fe3c8' }));
+          damage, effect: attack.effect, color: this.g.color ?? '#7fe3c8', element: attack.element ?? null }));
       }
     }
   }
@@ -189,7 +189,8 @@ export class Enemy extends Actor {
       }
       // The same swing breaks a crate in its way, or knocks a thing that does not break. Once per attack for each thing.
       if (a.attack?.box && world.physics && eventsOnFrame(clip, now).some(e => HIT_EVENTS.has(e.type))) {
-        world.hitObjects(this.boxRect(a.attack.box), a.things ??= new Set(), { facing: this.facing, damage: a.attack.damage });
+        world.hitObjects(this.boxRect(a.attack.box), a.things ??= new Set(), { facing: this.facing, damage: a.attack.damage }, a.attack.element ?? null);
+        if (a.attack.element && !a.cast) { a.cast = true; world.castElement(a.attack.element, this.boxRect(a.attack.box), this.facing, a.attack.damage); }
       }
       if (a.leaping && b.grounded && b.vy >= 0 && a.t > 120) a.leaping = false;
       if (a.t >= clipLength(clip)) {

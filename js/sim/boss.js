@@ -104,12 +104,14 @@ export class Boss extends Enemy {
           world.hurtHero(damage, this, attack.effect);
         }
         world.events.push({ type: 'shockwave', x: b.x, y: b.y, radius: attack.radius + b.w / 2, color: this.g.color });
+        this.castAround(world, attack, attack.radius + b.w / 2);
       } else if (e.type === 'emit' && attack.type === 'shockwave') {
         // A wave along the ground: a hero in the air is not touched.
         if (hero.body.grounded && Math.abs(hero.body.x - b.x) < attack.radius && Math.abs(hero.body.y - b.y) < 160) {
           world.hurtHero(damage, this, attack.effect);
         }
         world.events.push({ type: 'shockwave', x: b.x, y: b.y, radius: attack.radius, color: this.g.color });
+        this.castAround(world, attack, attack.radius);
       } else if (e.type === 'emit' && attack.type === 'projectile') {
         const p = attack.projectile, x = b.x + this.facing * (b.w / 2 + 6), y = b.y - b.h * 0.75;
         const aim = Math.atan2((hero.body.y - hero.body.h * 0.5) - y, hero.body.x - x);
@@ -117,7 +119,7 @@ export class Boss extends Enemy {
         for (let i = 0; i < count; i++) {
           const angle = aim + ((i - (count - 1) / 2) * (p.spread ?? 0) * Math.PI) / 180;
           world.projectiles.push(new Projectile({ team: 'enemy', owner: this, x, y, vx: Math.cos(angle) * p.speed, vy: Math.sin(angle) * p.speed,
-            range: p.range, damage, effect: attack.effect, radius: 9, sprite: p.sprite ?? null, color: this.g.color ?? '#7fe3c8' }));
+            range: p.range, damage, effect: attack.effect, radius: 9, sprite: p.sprite ?? null, color: this.g.color ?? '#7fe3c8', element: attack.element ?? null }));
         }
       }
     }
@@ -158,6 +160,12 @@ export class Boss extends Enemy {
     }
     // Breath: hurts once while its frames show and the hero stands in it.
     const a = this.action;
+    // Breath of an element works on the physical things it covers, once for each breath: a dragon's fire lights what can burn.
+    if (a?.attack?.type === 'breath' && a.attack.element && world.physics && !a.cast
+        && eventsOnFrame(this.entity.animations[a.slot], Math.max(0, a.frame)).some(e => e.type === 'emit')) {
+      a.cast = true;
+      world.castElement(a.attack.element, this.breathRect(a.attack), this.facing, a.attack.damage);
+    }
     if (a?.attack?.type === 'breath' && !a.struck && !hero.dead
         && eventsOnFrame(this.entity.animations[a.slot], Math.max(0, a.frame)).some(e => e.type === 'emit')
         && overlap(this.breathRect(a.attack), hero.bodyRect())) {
@@ -171,6 +179,13 @@ export class Boss extends Enemy {
   }
 
   /** The breath area that is live right now, for drawing. */
+  /** A landing or a shockwave of an element works on the physical things round the boss. */
+  castAround(world, attack, radius) {
+    if (!attack.element || !world.physics) return;
+    const b = this.body;
+    world.castElement(attack.element, { l: b.x - radius, t: b.y - 160, r: b.x + radius, b: b.y + 8 }, this.facing, attack.damage);
+  }
+
   activeBreath() {
     const a = this.action;
     if (this.dead || a?.attack?.type !== 'breath') return null;

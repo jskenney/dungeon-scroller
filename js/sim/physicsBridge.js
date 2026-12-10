@@ -445,6 +445,9 @@ export class PhysicsBridge {
       }
     }
 
+    // (A fire lit again while still wet has been put out again by the engine.)
+    const out = this.engine.doused();
+    for (const f of this.fires) if (!f.out && out.includes(f.id)) f.out = true;
     this.flames = this.fires.filter(f => !f.out).map(f => f.rect);
     for (const thing of this.things.values()) if (thing.burning && thing.box) this.flames.push(thing.box);
 
@@ -508,6 +511,21 @@ export class PhysicsBridge {
     const added = this.engine.spray(mx(x), my(y), mx(vx), -mx(vy), n, SPELL_WATER);
     if (added) this.loose = this.engine.drops();
     return added;
+  }
+
+  /** Light again any of the level's fires that have been put out and that reach into a rectangle. Still-wet ones go straight out again. Returns how many were lit. */
+  relight(area) {
+    let n = 0;
+    for (const f of this.fires) {
+      if (!f.out || f.rect.l >= area.r || f.rect.r <= area.l || f.rect.t >= area.b || f.rect.b <= area.t) continue;
+      if (this.engine.relight(f.id)) { f.out = false; n++; this.events.push({ type: 'catch', x: (f.rect.l + f.rect.r) / 2, y: f.rect.t }); }
+    }
+    return n;
+  }
+
+  /** A gust of wind at a spot: loose water within `radius` px is sent the way it blows, (vx, vy) px/s. Returns how many drops felt it. */
+  gust(x, y, radius, vx, vy) {
+    return this.loose.count ? this.engine.blow(mx(x), my(y), mx(radius), mx(vx), -mx(vy)) : 0;
   }
 
   /** Is a spot in water: a pool, or among loose drops? */

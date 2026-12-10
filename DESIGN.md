@@ -632,11 +632,12 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 
 | Element | A shot | An area ability |
 |---|---|---|
-| fire | Sets alight the physical thing it hits, if that can burn and is not wet. Goes out if it flies into water. | Sets alight every physical thing in its box that can burn. |
+| fire | Sets alight the physical thing it hits, if that can burn and is not wet. Lights again a level's fire that water put out, once that has dried. Goes out if it flies into water. | Sets alight every physical thing in its box that can burn, and lights again a put-out fire it reaches. |
 | water | Ends as 6 drops of loose water thrown on the way it was going, where it hits anything, and at once if it flies into flames. That is enough to put out a level's fire or a burning thing. | Throws a wave of 12 drops forwards through its box. |
-| wind | Knocks the thing it hits three times as hard as its damage would. | Blows every thing in its box away. |
+| wind | Knocks the thing it hits three times as hard as its damage would. Sends loose water within 40 px of its path flying along with it. One that has passed through flames carries fire, and then lights what it hits as a fire shot does. | Blows every thing in its box away and sends the loose water in it flying. If there are flames in the box it fans them: everything in the box that can burn catches. |
 | earth | Knocks two and a half times as hard. | Throws every thing in its box into the air. |
 
+- **Enemies and bosses** have elements the same way, on an attack in `data/enemies.json` or `data/bosses.json`: on a shot, a swing, a burst from the ground, a boss's breath, landing or shockwave. Set so far: the lich's burst is earth, the dragon's breath is fire and its landing earth, and Fenrir's shockwave is earth. The boss arenas have no physics yet, so only the lich's shows in play.
 - **Fire, wind and earth do not break a physical crate open;** they burn, blow or throw it. A crate that burns away leaves no loot. Water and attacks with no element break it as before.
 - **Spell water** dries up after 15 seconds, and the oldest of it gives way when the engine's 900 drops are all in use. A level's own water never does: it is held to 720 drops (if a level asks for more, each body of water is made shallower by the same share), so there is always room for spells.
 
@@ -654,7 +655,8 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 - Enemies are not pinned or squashed by a thing at rest on them, only hurt by one that lands fast.
 - Only boxes. A barrel is a box the size of its art, so it does not roll.
 - Not wired in from the engine: taps, magnets, ropes, springs, gears, switches and signals, heaters, ice that melts, smoke and fog.
-- Enemies' attacks have no element: a lich's bolt does not light anything. A water spell does not make a swimmable pool, relight is not possible, and wind spells do not fan flames or move loose water.
+- A water spell does not make a pool to swim in (its water dries up). The lich's bolts and the Death Monarch's have no element: their art is neither fire nor water.
+- The knock strengths, the water in a spell, burn and drowning rates and fan strength are numbers nobody has played.
 - Loose water is small (a level's own is held to 720 drops, under three tiles' worth) and is not saved: a loaded game starts it again where the level put it. Enemies in it behave as in a pool.
 - Fans always blow; nothing switches one off.
 - The engine simulates every thing in the level all the time. Long levels will need far-off things put to sleep.
@@ -1156,7 +1158,7 @@ Built as described in §7.1.
 
 | File | What it does |
 |---|---|
-| `vendor/physics-workshop.mjs` | The engine, as one file (320 kB). Rebuilt for the sixth and seventh steps: it reports the air's movement and the size of a drop, can set a thing alight, and can throw water that dries up. |
+| `vendor/physics-workshop.mjs` | The engine, as one file (321 kB). Rebuilt for the sixth to eighth steps: it reports the air's movement and the size of a drop, can set a thing alight and light a put-out fire again, can throw water that dries up, and can blow loose water about. |
 | `js/sim/physicsBridge.js` | Tiles to fixed bodies; objects to moving bodies; the hero's mirror, push limit and weight; tops offered back as platforms; pools. |
 | `js/sim/world.js` | Makes a bridge for a level that asks for one; hands over objects placed `physical`; steps it after the hero; keeps things' places in saved games. |
 | `js/sim/hero.js` | Asks the bridge how fast it may go when shoving, and how deep in water it is; wades, floats, swims, dives and leaps out (second step). |
@@ -1177,6 +1179,8 @@ Tested in `tests.html` (15 tests): a level without `physics` is untouched; tiles
 **Sixth step, wind, fire, loose water and drowning** (10 more tests): still air where there is no wind; wind blows a foam crate, carries a jumping hero and bends a shot; a fan blows only in front of itself, and one blowing up lifts and holds the hero and lets go when it steps out; fire burns a hero and an enemy in it and not one clear of it; a wooden crate against a fire catches, is a flame, and burns away, and a stone one does not; loose water pours into a pit, spreads flat and keeps its count; it puts a fire out; a hero swims in a pit of it and a crate floats on it; breath lasts 8 s, then 4 health a second with no stagger, and comes back in air; a hero left under drowns. New level `levels/elements-room.json`, "The elements room". Played: the fan lifted the hero; the flames were on screen; the hero went into the pit of loose water with a crate floating on it, and held under it the Air bar read "Drowning" and health fell by 4 at a time. Being burnt, a crate catching, and the second fan were not seen in play.
 
 **Seventh step, the mages' elements** (9 more tests): a fire shot lights a wooden crate and leaves it whole where a plain shot breaks it; it does not light stone and goes out in water; a water shot leaves 6 drops, stops at flames, and puts out a fire and a burning crate; wind and earth shots knock a crate much further than a plain shot and do not break it; the four area abilities light, throw a wave, blow away and throw up; a hero whose ability has an element uses it when cast; in a level without physics nothing changes; a level that asks for too much water is held to 720 drops and a water shot still works there; spell water dries up and gives way to newer. Played in "The elements room": the Water Mage's bolt put the fire out, and the Fire Mage's bolt set the crate burning. The first play-through found that the room's own water had used all 900 drops, so the bolt threw nothing; the 720-drop hold is the fix. Wind and earth were not played.
+
+**Eighth step, the limits of the seventh** (4 more tests): a fire shot and a fire area spell light again a fire that water put out, once the water has dried; a wind shot through flames carries fire to a crate and one with no fire does not; a gust over a fire sets alight the crate in it, and a gust sends a puddle flying; an enemy's fire bolt, fire swing and burst of fire each light a crate. Played for errors only: the Wind Mage's cast through the fire ran, but the crate it was aimed at was off the screen in the picture, so that was not seen.
 
 Also played in the real game with the Water Mage: up the stairs, both crates shoved off the ledge, on into the pit, where they float.
 

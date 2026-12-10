@@ -5,6 +5,7 @@
     "defaults.voice is the Pocket TTS voice for every entry here. Its pitch is a range, so each individual is given its own pitch within it when it first speaks; an entry can set its own \"voice\" (see the note in npcs.json).",
     "Boxes use the same convention as players.json: relative to the pivot, for an actor facing right.",
     "ai.water says what an enemy does in the water of a level with physics: \"walks\" (the default: it sinks and walks along the bottom, and never drowns), \"floats\" (it swims at the surface) or \"drowns\" (it sinks, and after ai.breath seconds right under, 4 if not given, it loses 10 health a second until it is out). Hovering enemies ignore water.",
+    "An attack's \"element\" (fire, water, wind or earth) works on the physical things of a level with physics as a hero's does: see the note in players.json. The lich's burst is earth; the bosses' are in bosses.json (the dragon's breath is fire).",
     "An enemy uses an attack when a hero is inside that attack's box (melee) or range (others), choosing by weight among those off cooldown.",
     "touchDamage is dealt when a hero's body overlaps the enemy's body; the hero's short invulnerability after a hit stops it repeating.",
     "attack1, attack2 and attack3 are the light, medium and heavy attacks of the sheet."
@@ -266,7 +267,7 @@
           "projectile": { "sprite": "magic_undead_energy_attack", "speed": 340, "range": 620, "count": 3, "spread": 18 }
         },
         "attack3": {
-          "type": "eruption",
+          "element": "earth", "type": "eruption",
           "damage": 26,
           "cooldown": 2.6,
           "weight": 2,
