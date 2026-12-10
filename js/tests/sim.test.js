@@ -2237,3 +2237,136 @@ tests.push(
     assert(died === 1, `expected the hero to drown once in 40 s, got ${died}`);
   }],
 );
+
+// ------------------------------------------------------------- the mages' elements
+const BURNING = (world) => world.objects.filter(o => o.burning).length;
+
+tests.push(
+  ['a fire shot sets a wooden crate alight and does not break it; a plain shot breaks it', () => {
+    const fire = scene(OPEN, [{ type: 'object', id: 'crate', col: 6, row: 3, physical: true }]), crate = crateOf(fire);
+    fire.hero.placeAt(1 * TILE, 4 * TILE);
+    const p = shot(fire, 'hero', 3 * TILE, 4 * TILE - 15, 500, { element: 'fire' });
+    runWorld(fire, {}, 60);
+    assert(p.gone && crate.state === 'idle' && crate.burning, `expected the crate alight and whole, got ${crate.state}, burning ${crate.burning}`);
+    const plain = scene(OPEN, [{ type: 'object', id: 'crate', col: 6, row: 3, physical: true }]);
+    plain.hero.placeAt(1 * TILE, 4 * TILE);
+    shot(plain, 'hero', 3 * TILE, 4 * TILE - 15, 500);
+    runWorld(plain, {}, 60);
+    assert(crateOf(plain) === undefined || crateOf(plain).state !== 'idle', 'a plain shot did not break the crate');
+  }],
+  ['a fire shot does not light a stone crate, and goes out in water', () => {
+    const world = scene(POOL3, [{ type: 'object', id: 'crate', col: 9, row: 2, physical: true, material: 'stone' }], { physics: { pools: [{ col: 2, row: 3, cols: 6, rows: 3 }] } });
+    world.hero.placeAt(0.5 * TILE, 3 * TILE);
+    runWorld(world, {}, 20);
+    shot(world, 'hero', 8 * TILE, 3 * TILE - 15, 400, { element: 'fire' });
+    runWorld(world, {}, 40);
+    assert(BURNING(world) === 0, 'a stone crate caught fire');
+    const p = shot(world, 'hero', 2.5 * TILE, 3 * TILE + 40, 400, { element: 'fire' });
+    const doused = count(world, 'douse', 10);
+    assert(p.gone && doused === 1 && p.x < 3.5 * TILE, `the fire shot did not go out in the water (x ${p.x.toFixed(0)}, ${doused} douse events)`);
+  }],
+  ['a water shot leaves loose water where it lands, and puts out a fire and a burning crate', () => {
+    const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 10, row: 3, physical: true }], { physics: { fires: [{ col: 6, row: 3, inset: 40 }] } }), ph = world.physics;
+    world.hero.placeAt(1 * TILE, 4 * TILE);
+    runWorld(world, {}, 20);
+    assert(ph.loose.count === 0 && ph.flames.length === 1, 'the test is wrong at the start');
+    const p = shot(world, 'hero', 3 * TILE, 4 * TILE - 20, 500, { element: 'water' });
+    const doused = count(world, 'douse', 120);
+    assert(p.gone && p.x < 7 * TILE, `the water shot flew on through the fire (x ${p.x.toFixed(0)})`);
+    assert(ph.loose.count === 6, `expected 6 drops, got ${ph.loose.count}`);
+    assert(doused === 1 && ph.fires[0].out, 'the water shot did not put the fire out');
+    // The crate, set alight, then put out the same way.
+    const crate = crateOf(world);
+    assert(ph.kindle(crate.thing), 'the test is wrong: the crate would not light');
+    runWorld(world, {}, 5);
+    assert(crate.burning, 'the crate is not burning');
+    shot(world, 'hero', 8 * TILE, 4 * TILE - 15, 500, { element: 'water' });
+    runWorld(world, {}, 120);
+    assert(!crate.burning && crate.state === 'idle' && !crate.gone, `the water shot did not put the crate out (burning ${crate.burning}, ${crate.state})`);
+  }],
+  ['a wind shot knocks a crate much further than a plain enemy shot of the same strength, and an earth shot further too', () => {
+    const push = (element) => {
+      const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 6, row: 3, physical: true }]), crate = crateOf(world);
+      world.hero.placeAt(1 * TILE, 4 * TILE);
+      runWorld(world, {}, 20);
+      const from = crate.x;
+      shot(world, element ? 'hero' : 'enemy', 3 * TILE, 4 * TILE - 15, 500, { element });
+      runWorld(world, {}, 180);
+      return { moved: crate.x - from, whole: crate.state === 'idle' };
+    };
+    const plain = push(null), wind = push('wind'), earth = push('earth');
+    assert(wind.whole && earth.whole, 'a wind or earth shot broke the crate');
+    assert(plain.moved > 1 && wind.moved > plain.moved * 2 && earth.moved > plain.moved * 1.5, `expected wind and earth to knock further than ${plain.moved.toFixed(0)} px, got ${wind.moved.toFixed(0)} and ${earth.moved.toFixed(0)}`);
+  }],
+  ['area abilities: fire lights what is in the area, water throws a wave, wind blows things away, earth throws them up', () => {
+    const make = () => {
+      const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 6, row: 3, physical: true }, { type: 'object', id: 'crate', col: 12, row: 3, physical: true }]);
+      world.hero.placeAt(5 * TILE, 4 * TILE);
+      runWorld(world, {}, 20);
+      const near = crateOf(world, 0), far = crateOf(world, 1);
+      return { world, near, far, area: { l: near.x - 60, t: 4 * TILE - 60, r: near.x + 40, b: 4 * TILE } };
+    };
+    const f = make();
+    f.world.castElement('fire', f.area, 1, 20);
+    runWorld(f.world, {}, 5);
+    assert(f.near.burning && !f.far.burning, 'fire did not light the crate in the area, or lit one outside it');
+    const w = make();
+    w.world.castElement('water', w.area, 1, 14);
+    assert(w.world.physics.loose.count === 12, `expected a wave of 12 drops, got ${w.world.physics.loose.count}`);
+    runWorld(w.world, {}, 30);
+    let ahead = 0; w.world.physics.eachDrop(x => { if (x > w.area.l + 30) ahead++; });
+    assert(ahead >= 8, `the wave did not go forwards (${ahead} of 12 drops ahead)`);
+    const g = make(), from = g.near.x;
+    g.world.castElement('wind', g.area, 1, 10);
+    runWorld(g.world, {}, 120);
+    assert(g.near.x > from + 40 && Math.abs(g.far.x - (12 * TILE + 48)) < 20, `wind did not blow the crate away (${(g.near.x - from).toFixed(0)} px)`);
+    const e = make(), rest = e.near.y;
+    let top = rest;
+    e.world.castElement('earth', e.area, 1, 20);
+    runWorld(e.world, {}, 90, () => { top = Math.min(top, e.near.y); });
+    assert(rest - top > 30, `earth did not throw the crate up (${(rest - top).toFixed(0)} px)`);
+  }],
+  ['a hero whose abilities are of an element uses it: a cast fire shot lights a crate', () => {
+    const hero = fighter();
+    hero.gameplay.abilities.attack2.element = 'fire';
+    const level = mapLevel(OPEN);
+    level.doc.physics = {};
+    level.doc.entities = [{ type: 'object', id: 'crate', col: 4, row: 3, physical: true }];
+    const world = new World(level, hero, QUIET, { ...OBJECTS, 'enemy/dummy': fakeEnemy() });
+    world.hero.placeAt(1.5 * TILE, 4 * TILE);
+    runWorld(world, {}, 20);
+    runWorld(world, i => ({ attack2: i === 0 }), 120);
+    const crate = crateOf(world);
+    assert(crate && crate.burning && crate.state === 'idle', `the cast shot did not light the crate (${crate ? `${crate.state}, burning ${crate.burning}` : 'no crate'})`);
+  }],
+  ['in a level without physics an element does nothing new: a fire shot breaks a crate as before', () => {
+    const world = room([['object', 'crate', 5]]);
+    shot(world, 'hero', 2 * TILE, 3 * TILE - 15, 500, { element: 'fire' });
+    runWorld(world, {}, 60);
+    assert(world.objects.every(o => o.entity !== OBJECTS['object/crate'] || o.state !== 'idle'), 'the crate was not broken');
+  }],
+);
+
+tests.push(
+  ['a level that asks for more water than there is leaves room for spells, and a water shot still puts a fire out there', () => {
+    const map = ['S.........', '..........', '..........', '##....####', '##....####', '##########'];
+    const world = scene(map, [], { physics: { water: [{ col: 2, row: 1, cols: 4, rows: 4 }], fires: [{ col: 8, row: 2, inset: 40 }] } }), ph = world.physics;
+    world.hero.placeAt(0.5 * TILE, 3 * TILE);
+    assert(ph.loose.count > 600 && ph.loose.count <= 760, `expected the level's water held to about 720 drops, got ${ph.loose.count}`);
+    runWorld(world, {}, 200);
+    const before = ph.loose.count;
+    shot(world, 'hero', 6.5 * TILE, 3 * TILE - 20, 400, { element: 'water' });
+    const doused = count(world, 'douse', 120);
+    assert(doused === 1 && ph.fires[0].out, 'the water shot did not put the fire out in a level full of water');
+    assert(ph.loose.count === before + 6, `expected 6 more drops, got ${ph.loose.count - before}`);
+    // Spell water dries up; the level's own water stays.
+    runWorld(world, {}, 16 * 60);
+    assert(ph.loose.count === before, `expected the spell's water gone after 15 s and the rest kept, got ${ph.loose.count} against ${before}`);
+  }],
+  ['spell water gives way to newer spell water when there is no more room', () => {
+    const world = scene(OPEN, []), ph = world.physics;
+    for (let i = 0; i < 200; i++) ph.spray(2 * TILE + (i % 40) * 20, 2 * TILE, 0, 0, 6);
+    assert(ph.loose.count === 900, `expected the level full at 900, got ${ph.loose.count}`);
+    assert(ph.spray(10 * TILE, 1 * TILE, 0, 0, 6) === 6 && ph.loose.count === 900, 'a new splash found no room among old spell water');
+  }],
+);

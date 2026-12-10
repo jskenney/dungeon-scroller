@@ -60,6 +60,9 @@ const NUDGE_SPEED = 20;
 /** How much of the screen one drop of loose water stands for (px²), and how few drops round somebody still count as water. */
 const DROP_PX2 = DROP_AREA * PX_PER_M * PX_PER_M;
 const FEW_DROPS = 4;
+/** The most drops a level's own water may take of the engine's 900, and how long water thrown by a spell lasts (s) before it dries up. */
+const LEVEL_DROPS = 720;
+const SPELL_WATER = 15;
 /** How thick a fan is, front to back (px). */
 const FAN_DEPTH = 18;
 /** Quarter turns anticlockwise from pointing right, as the engine counts a fan's direction. */
@@ -102,8 +105,13 @@ export class PhysicsBridge {
       return { id: `@fire${i}`, rect, out: false };
     });
     // ---- loose water: a place filled with drops when the level starts, which then pour and find their own level
-    for (const [i, w] of (settings.water ?? []).entries()) {
-      const rect = { l: w.col * TILE, t: w.row * TILE + (w.inset ?? 0), r: (w.col + (w.cols ?? 1)) * TILE, b: (w.row + (w.rows ?? 1)) * TILE };
+    // The engine holds 900 drops. A level may fill at most LEVEL_DROPS of them, so that there is always room for the
+    // water that spells throw: if it asks for more, every body of water is made shallower by the same share.
+    const asked = (settings.water ?? []).map(w => ({ l: w.col * TILE, t: w.row * TILE + (w.inset ?? 0), r: (w.col + (w.cols ?? 1)) * TILE, b: (w.row + (w.rows ?? 1)) * TILE }));
+    const wanted = asked.reduce((sum, r) => sum + (r.r - r.l) * (r.b - r.t), 0) / DROP_PX2;
+    const share = Math.min(1, LEVEL_DROPS / Math.max(1, wanted));
+    for (const [i, r] of asked.entries()) {
+      const rect = { ...r, t: r.b - (r.b - r.t) * share };
       doc.bodies.push({ id: `@water${i}`, kind: 'fixed', material: 'ice', shapes: [box(rect)], pose: centre(rect), props: { role: 'liquid' } });
     }
     this.engine = createPlanckWorld(doc);
@@ -485,6 +493,30 @@ export class PhysicsBridge {
     if (!this.fans.length && !this.windy) return STILL_AIR;
     const a = this.engine.air(mx(x), my(y));
     return { x: px(a.x), y: -px(a.y) };
+  }
+
+  /** Set a thing alight, as a fire spell does. True if it caught (or was burning already): wet things and things that do not burn will not. */
+  kindle(thing) {
+    return this.engine.kindle(thing.id);
+  }
+
+  /**
+   * Throw up to `n` drops of loose water into the level at a spot, moving at (vx, vy) px/s. It dries up after
+   * 15 s, and the oldest of it gives way when the level is full. Returns how many there was room for.
+   */
+  spray(x, y, vx, vy, n) {
+    const added = this.engine.spray(mx(x), my(y), mx(vx), -mx(vy), n, SPELL_WATER);
+    if (added) this.loose = this.engine.drops();
+    return added;
+  }
+
+  /** Is a spot in water: a pool, or among loose drops? */
+  wetAt(x, y) {
+    if (this.pools.some(p => x > p.l && x < p.r && y > p.t && y < p.b)) return true;
+    const d = this.loose, X = mx(x), Y = my(y);
+    let near = 0;
+    for (let i = 0; i < d.count && near < 3; i++) if (Math.abs(d.x[i] - X) < 0.15 && Math.abs(d.y[i] - Y) < 0.15) near++;
+    return near >= 3;
   }
 
   /** Is any part of a rectangle in a flame? */

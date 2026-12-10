@@ -10,6 +10,7 @@ import { overlap } from './actor.js';
 import { makeRng } from '../level/random.js';
 import { TILE } from '../level/level.js';
 import { clipLength } from '../assets/animation.js';
+import { WATER_WAVE } from './projectile.js';
 import { PhysicsBridge, materialOf, PIN_WEIGHT } from './physicsBridge.js';
 
 export const NO_INTENTS = Object.freeze({
@@ -371,10 +372,33 @@ export class World {
     }
   }
 
+  /**
+   * What an area ability of an element does to a level with physics, on top of its damage.
+   * fire: sets alight everything in the area that can burn. water: throws a wave of loose water
+   * forwards through it. wind: blows everything in it away. earth: throws everything in it into the air.
+   */
+  castElement(element, area, facing, damage) {
+    const physics = this.physics, things = physics.thingsIn(area);
+    if (element === 'fire') {
+      for (const thing of things) physics.kindle(thing);
+    } else if (element === 'water') {
+      const x = facing > 0 ? area.l + 10 : area.r - 10;
+      physics.spray(x, (area.t + area.b) / 2, facing * 260, -60, WATER_WAVE);
+    } else if (element === 'wind') {
+      for (const thing of things) physics.knock(thing, thing.last.x, thing.last.y, facing, -0.25, damage * 3);
+    } else if (element === 'earth') {
+      for (const thing of things) physics.knock(thing, thing.last.x, thing.last.y, facing * 0.3, -1, damage * 2.5);
+    }
+    this.events.push({ type: 'element', element, x: (area.l + area.r) / 2, y: (area.t + area.b) / 2 });
+  }
+
   /** Break anything breakable inside an attack's area. `struck` remembers what one attack already hit. */
-  hitObjects(area, struck, source = null) {
+  hitObjects(area, struck, source = null, element = null) {
+    // Fire, wind and earth work on a physical thing by burning, blowing or throwing it, and do not break it open.
+    const spares = element === 'fire' || element === 'wind' || element === 'earth';
     for (const object of this.objects) {
       if (struck.has(object) || !overlap(area, object.rect())) continue;
+      if (spares && object.thing) continue;
       if (!object.ready('attack')) {
         // A swing at a physical thing that does not break knocks it, forwards and a little up.
         if (object.thing && source && object.state === 'idle') { struck.add(object); this.physics.knock(object.thing, object.thing.last.x, object.thing.last.y, source.facing ?? 1, -0.4, source.damage ?? 0); }
@@ -530,7 +554,7 @@ export class World {
         this.hurtEnemy(enemy, source.damage, source, source.effect ?? {});
         if (!source.pierce) break;
       }
-      if (!struck.size || source.pierce) this.hitObjects(area, struck);
+      if (!struck.size || source.pierce) this.hitObjects(area, struck, null, this.physics ? source.element : null);
     } else if (!this.hero.dead && !struck.has(this.hero) && overlap(area, this.hero.bodyRect())) {
       struck.add(this.hero);
       this.hurtHero(source.damage, source, source.effect ?? {});

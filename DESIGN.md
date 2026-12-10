@@ -570,7 +570,7 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 - `wind` is a steady wind across the whole level, from -5 to 5: each unit is 1.5 m/s (72 px/s) to the right.
 - `fans` are `{ col, row, dir }` with `dir` one of `right`, `left`, `up`, `down`: a grate against the back of its tile that blows for 7 m (336 px), 10 m/s at the grate falling to nothing at the end, in a stream as wide as the tile.
 - `fires` are rectangles in tiles (`cols` and `rows` default to 1; `inset` lowers the top) that burn for ever unless loose water puts them out.
-- `water` are rectangles in tiles filled with loose water when the level starts. A level holds 900 drops, about 11 m², which is under three whole tiles: ask for more and the rest is left out.
+- `water` are rectangles in tiles filled with loose water when the level starts. A level's water is held to 720 drops, about 9 m², a little over two whole tiles: ask for more and every body of water is made shallower by the same share.
 - An object placed with `"physical": true` is moved by the engine. Its shape is its `box` from `data/objects.json`; what it is made of comes from the level's `material`, else the catalog's `physics.material`, else wood. The materials are the engine's: wood, stone, steel, rubber, foam, ice, cardboard, glass. Weight, grip, bounce and whether it floats all follow from that.
 - Such an object keeps its other behaviour. A physical crate can still be broken for its loot.
 
@@ -628,6 +628,18 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 
 **Loose water.** The engine's drops. They pour, find their own level, float and push things, and put out fire, all inside the engine. For the hero and enemies, `waterOn` falls back to the drops when no pool is there: it finds the surface from the drops beside and in the box, and asks that there be enough of them to be water and not spray. From there swimming, wading and breath are the same as in a pool.
 
+**The mages' elements.** An ability in `data/players.json` may have an `"element"`: `fire`, `water`, `wind` or `earth`. The fire, water, wind and earth mages' two spells have theirs; melee attacks, the wind mage's arrow, and the light mage and dark swordsman have none. In a level without physics an element does nothing.
+
+| Element | A shot | An area ability |
+|---|---|---|
+| fire | Sets alight the physical thing it hits, if that can burn and is not wet. Goes out if it flies into water. | Sets alight every physical thing in its box that can burn. |
+| water | Ends as 6 drops of loose water thrown on the way it was going, where it hits anything, and at once if it flies into flames. That is enough to put out a level's fire or a burning thing. | Throws a wave of 12 drops forwards through its box. |
+| wind | Knocks the thing it hits three times as hard as its damage would. | Blows every thing in its box away. |
+| earth | Knocks two and a half times as hard. | Throws every thing in its box into the air. |
+
+- **Fire, wind and earth do not break a physical crate open;** they burn, blow or throw it. A crate that burns away leaves no loot. Water and attacks with no element break it as before.
+- **Spell water** dries up after 15 seconds, and the oldest of it gives way when the engine's 900 drops are all in use. A level's own water never does: it is held to 720 drops (if a level asks for more, each body of water is made shallower by the same share), so there is always room for spells.
+
 **Order within a step:** the hero moves by our rules (with the push limit applied) → things that are breaking are taken out of the engine → the mirror is steered and the hero's weight applied → the engine steps → every thing's place and tilt are read back, its platform moved, and the hero carried.
 
 **Saved games** keep each physical thing's place and tilt; it is put back at rest.
@@ -642,8 +654,8 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 - Enemies are not pinned or squashed by a thing at rest on them, only hurt by one that lands fast.
 - Only boxes. A barrel is a box the size of its art, so it does not roll.
 - Not wired in from the engine: taps, magnets, ropes, springs, gears, switches and signals, heaters, ice that melts, smoke and fog.
-- Heroes' own abilities do not use the elements yet: a water bolt does not put out fire, a fire bolt does not light a crate, a wind spell is not wind.
-- Loose water is small (900 drops for the whole level) and cannot be added while playing. Enemies in it behave as in a pool. It is not saved: a loaded game starts it again where the level put it.
+- Enemies' attacks have no element: a lich's bolt does not light anything. A water spell does not make a swimmable pool, relight is not possible, and wind spells do not fan flames or move loose water.
+- Loose water is small (a level's own is held to 720 drops, under three tiles' worth) and is not saved: a loaded game starts it again where the level put it. Enemies in it behave as in a pool.
 - Fans always blow; nothing switches one off.
 - The engine simulates every thing in the level all the time. Long levels will need far-off things put to sleep.
 - Pools, loose water, flames and fans are drawn as plain shapes, not art, and not in the engine's own style. Loose water is redrawn drop by drop every frame; its cost has not been measured.
@@ -1144,7 +1156,7 @@ Built as described in §7.1.
 
 | File | What it does |
 |---|---|
-| `vendor/physics-workshop.mjs` | The engine, as one file (319 kB). Rebuilt for the sixth step: it now reports the air's movement and the size of a drop. |
+| `vendor/physics-workshop.mjs` | The engine, as one file (320 kB). Rebuilt for the sixth and seventh steps: it reports the air's movement and the size of a drop, can set a thing alight, and can throw water that dries up. |
 | `js/sim/physicsBridge.js` | Tiles to fixed bodies; objects to moving bodies; the hero's mirror, push limit and weight; tops offered back as platforms; pools. |
 | `js/sim/world.js` | Makes a bridge for a level that asks for one; hands over objects placed `physical`; steps it after the hero; keeps things' places in saved games. |
 | `js/sim/hero.js` | Asks the bridge how fast it may go when shoving, and how deep in water it is; wades, floats, swims, dives and leaps out (second step). |
@@ -1163,6 +1175,8 @@ Tested in `tests.html` (15 tests): a level without `physics` is untouched; tiles
 **Fifth step, the limits of the fourth** (5 more tests): a chasing enemy shoves a wooden block too tall to hop, a 30-health one cannot shift a stone block and a 300-health one can; nobody shoves a block against a wall; a floater swims at the surface, a walker sits on the bottom unhurt, a drowner is unhurt for its breath and then dies; a stone block on the hero's head pins and hurts it while a foam one does neither; a pinned hero walks out. Played for errors only.
 
 **Sixth step, wind, fire, loose water and drowning** (10 more tests): still air where there is no wind; wind blows a foam crate, carries a jumping hero and bends a shot; a fan blows only in front of itself, and one blowing up lifts and holds the hero and lets go when it steps out; fire burns a hero and an enemy in it and not one clear of it; a wooden crate against a fire catches, is a flame, and burns away, and a stone one does not; loose water pours into a pit, spreads flat and keeps its count; it puts a fire out; a hero swims in a pit of it and a crate floats on it; breath lasts 8 s, then 4 health a second with no stagger, and comes back in air; a hero left under drowns. New level `levels/elements-room.json`, "The elements room". Played: the fan lifted the hero; the flames were on screen; the hero went into the pit of loose water with a crate floating on it, and held under it the Air bar read "Drowning" and health fell by 4 at a time. Being burnt, a crate catching, and the second fan were not seen in play.
+
+**Seventh step, the mages' elements** (9 more tests): a fire shot lights a wooden crate and leaves it whole where a plain shot breaks it; it does not light stone and goes out in water; a water shot leaves 6 drops, stops at flames, and puts out a fire and a burning crate; wind and earth shots knock a crate much further than a plain shot and do not break it; the four area abilities light, throw a wave, blow away and throw up; a hero whose ability has an element uses it when cast; in a level without physics nothing changes; a level that asks for too much water is held to 720 drops and a water shot still works there; spell water dries up and gives way to newer. Played in "The elements room": the Water Mage's bolt put the fire out, and the Fire Mage's bolt set the crate burning. The first play-through found that the room's own water had used all 900 drops, so the bolt threw nothing; the 720-drop hold is the fix. Wind and earth were not played.
 
 Also played in the real game with the Water Mage: up the stairs, both crates shoved off the ledge, on into the pit, where they float.
 

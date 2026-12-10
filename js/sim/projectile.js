@@ -4,6 +4,11 @@
 import { slopeSurface } from '../level/level.js';
 
 let nextId = 1;
+/** How much harder than its damage a shot of an element knocks a physical thing. */
+const KNOCK_BY = { wind: 3, earth: 2.5 };
+/** How many drops of loose water a water shot leaves, and a water mage's wave. */
+const WATER_SHOT = 6;
+export const WATER_WAVE = 12;
 
 export class Projectile {
   /**
@@ -11,7 +16,7 @@ export class Projectile {
    *                     effect, pierce, radius, color, owner, sprite}
    */
   constructor(o) {
-    Object.assign(this, { gravity: 0, pierce: false, radius: 6, effect: null, color: '#ffffff', sprite: null }, o);
+    Object.assign(this, { gravity: 0, pierce: false, radius: 6, effect: null, color: '#ffffff', sprite: null, element: null }, o);
     this.id = nextId++;
     this.kind = 'bolt';
     this.prev = { x: this.x, y: this.y };
@@ -34,17 +39,30 @@ export class Projectile {
     const hitArea = { l: this.x - this.radius, t: this.y - this.radius, r: this.x + this.radius, b: this.y + this.radius };
     const before = this.struck.size;
     // A physical thing in the way (found before the strike, which may break it) stops the shot and is knocked by it.
-    const thing = world.physics?.thingAt(this.x, this.y, r) ?? null;
+    const physics = world.physics, element = physics ? this.element : null;
+    const thing = physics?.thingAt(this.x, this.y, r) ?? null;
+    // A fire shot that flies into water goes out; a water shot that flies into flames bursts there.
+    if (element === 'fire' && physics.wetAt(this.x, this.y)) { world.events.push({ type: 'douse', x: this.x, y: this.y }); this.gone = true; return; }
+    if (element === 'water' && physics.inFlames(hitArea)) { this.burst(world); this.gone = true; return; }
+    // Fire sets alight what it hits, if that can burn: before the strike, which would break a crate first.
+    if (thing && element === 'fire') physics.kindle(thing);
     world.strike(this, hitArea, this.struck);
-    if (thing) world.physics.knock(thing, this.x, this.y, this.vx, this.vy, this.damage ?? 0);
+    if (thing) physics.knock(thing, this.x, this.y, this.vx, this.vy, (this.damage ?? 0) * (KNOCK_BY[element] ?? 1));
     // Each thing struck gets the impact picture; a piercing shot carries on.
     if (this.struck.size > before) this.impact(world);
-    if (this.struck.size && !this.pierce) { this.gone = true; return; }
+    if (this.struck.size && !this.pierce) { this.burst(world); this.gone = true; return; }
     const blocked = (thing && !thing.object.gone && thing.object.thing === thing) || level.rectsIn(this.x - r, this.y - r, this.x + r, this.y + r).some(q => q.kind === 'solid')
       || level.slopesIn(this.x, this.y, this.x, this.y).some(s => this.y > slopeSurface(s, this.x));
-    if (blocked) this.impact(world);
+    if (blocked) { this.impact(world); this.burst(world); }
     // Running out of range is not a hit: the shot simply ends.
     if (blocked || this.left <= 0 || this.y > level.height + 300) this.gone = true;
+  }
+
+  /** A water shot ends as loose water, thrown on the way it was going: enough to put a fire out. */
+  burst(world) {
+    if (this.element !== 'water' || !world.physics || this.spent) return;
+    this.spent = true;
+    world.physics.spray(this.x - Math.sign(this.vx) * 6, this.y, this.vx * 0.25, this.vy * 0.25 - 40, WATER_SHOT);
   }
 
   /** Tell the display where this shot hit something, and which way it was going. */

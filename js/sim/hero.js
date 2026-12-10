@@ -203,7 +203,7 @@ export class Hero extends Actor {
         world.projectiles.push(new Projectile({ team: 'hero', owner: this,
           x: b.x + this.facing * (b.w / 2 + 8), y: b.y - b.h * 0.58,
           vx: this.facing * p.speed, vy: p.gravity ? -p.gravity * 0.18 : 0, gravity: p.gravity ?? 0,
-          range: p.range, damage: ability.damage * power, effect: ability.effect, pierce: Boolean(p.pierce), sprite: p.sprite ?? null,
+          range: p.range, damage: ability.damage * power, effect: ability.effect, pierce: Boolean(p.pierce), sprite: p.sprite ?? null, element: ability.element ?? null,
           color: this.g.color ?? '#ffffff' }));
       } else if (e.type === 'heal' && ability.type === 'heal') {
         const before = this.hp;
@@ -256,7 +256,9 @@ export class Hero extends Actor {
           a.struck.add(enemy);
           world.hurtEnemy(enemy, a.ability.damage * power, this, a.ability.effect);
         }
-        world.hitObjects(area, a.struck, { facing: this.facing, damage: a.ability.damage * power });
+        world.hitObjects(area, a.struck, { facing: this.facing, damage: a.ability.damage * power }, world.physics ? a.ability.element : null);
+        // An ability of an element does that element's work on the physical things in its area, once.
+        if (a.ability.element && world.physics && !a.cast) { a.cast = true; world.castElement(a.ability.element, area, this.facing, a.ability.damage * power); }
       }
       if (this.dead) { /* the death pose holds until the world revives the hero */ }
       else if (this.action.t >= clipLength(clip)) {

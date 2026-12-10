@@ -4973,6 +4973,8 @@ var mo = .12, ho = mo * mo * .866, go = .05, _o = 900, vo = .3, yo = 3, bo = 2.9
 	y = /* @__PURE__ */ new Float32Array(900);
 	vx = /* @__PURE__ */ new Float32Array(900);
 	vy = /* @__PURE__ */ new Float32Array(900);
+	life = /* @__PURE__ */ new Float32Array(900);
+	timed = 0;
 	px = /* @__PURE__ */ new Float32Array(900);
 	py = /* @__PURE__ */ new Float32Array(900);
 	head = new Int32Array(Mo).fill(-1);
@@ -4985,14 +4987,29 @@ var mo = .12, ho = mo * mo * .866, go = .05, _o = 900, vo = .3, yo = 3, bo = 2.9
 	pushes = /* @__PURE__ */ new Map();
 	touched = /* @__PURE__ */ new Map();
 	mass = ho;
-	add(e, t, n = 0, r = 0) {
+	add(e, t, n = 0, r = 0, i = 0) {
 		if (this.count >= 900) return !1;
-		let i = this.count++;
-		return this.x[i] = e, this.y[i] = t, this.vx[i] = n, this.vy[i] = r, !0;
+		let a = this.count++;
+		return this.life[a] = i, i > 0 && this.timed++, this.x[a] = e, this.y[a] = t, this.vx[a] = n, this.vy[a] = r, !0;
+	}
+	makeRoom(e) {
+		for (; 900 - this.count < e && this.drain(););
+	}
+	drain() {
+		let e = -1;
+		for (let t = 0; t < this.count; t++) this.life[t] > 0 && (e < 0 || this.life[t] < this.life[e]) && (e = t);
+		return e < 0 ? !1 : (this.remove(e), !0);
+	}
+	dry(e) {
+		for (let t = this.count - 1; t >= 0; t--) this.life[t] <= 0 || (this.life[t] = this.life[t] - e, this.life[t] <= 0 && (this.life[t] = 1e-6, this.remove(t)));
+	}
+	get passing() {
+		return this.timed;
 	}
 	remove(e) {
+		this.life[e] > 0 && this.timed--;
 		let t = --this.count;
-		this.x[e] = this.x[t], this.y[e] = this.y[t], this.vx[e] = this.vx[t], this.vy[e] = this.vy[t];
+		this.life[e] = this.life[t], this.life[t] = 0, this.x[e] = this.x[t], this.y[e] = this.y[t], this.vx[e] = this.vx[t], this.vy[e] = this.vy[t];
 	}
 	removeWhere(e) {
 		let t = 0;
@@ -5038,7 +5055,7 @@ var mo = .12, ho = mo * mo * .866, go = .05, _o = 900, vo = .3, yo = 3, bo = 2.9
 		return a;
 	}
 	step(e, t, n, r, i, a) {
-		if (this.touched.clear(), this.count === 0) return;
+		if (this.touched.clear(), this.timed > 0 && this.dry(e), this.count === 0) return;
 		let o = e / yo;
 		for (let e = 0; e < yo; e++) {
 			this.sort();
@@ -6281,6 +6298,33 @@ var js = class {
 		}
 		this.knocks.clear(), this.runPistons(), this.applyForces(), this.runWater(e), this.world.step(e, Xo, Zo), (!this.watched || this.watched.isAwake()) && (this.felt = this.acting), this.afterStep(e), this.melt(e), this.burn(e), this.breakWhatWasHitTooHard();
 		for (let e of this.bodies.values()) e.isActive() && e.getPosition().y < this.floor && e.setActive(!1);
+	}
+	kindle(e) {
+		if (this.fires.some((t) => t.id === e)) return !0;
+		let t = this.tinder.find((t) => t.id === e);
+		if (!t || (this.under.get(t.body) ?? 0) > .3 || this.isDamp(t.body)) return !1;
+		let n = this.info.get(t.body);
+		return this.tinder = this.tinder.filter((e) => e !== t), this.fires.push({
+			id: t.id,
+			body: t.body,
+			whole: n,
+			lost: 0,
+			shown: 0,
+			rate: Qa(n.material).burns ?? .01
+		}), this.events.push({
+			kind: "burn",
+			body: t.id
+		}), !0;
+	}
+	spray(e, t, n, r, i, a = 0) {
+		let o = 0;
+		i = Math.min(i, 900 - this.fluid.count + this.fluid.passing), this.fluid.makeRoom(i);
+		for (let s = 0; s < i; s++) {
+			let i = s * 2.399963, c = mo * .75 * Math.sqrt(s);
+			if (!this.fluid.add(e + Math.cos(i) * c, t + Math.sin(i) * c, n, r, a)) break;
+			o++;
+		}
+		return o;
 	}
 	air(e, t) {
 		return this.airAt(e, t);

@@ -2,6 +2,7 @@
   "schema": "dungeon-scroller/catalog@1",
   "kind": "player",
   "notes": [
+    "An ability's \"element\" (fire, water, wind or earth) says what it does to the physical things of a level with physics, on top of its damage: fire sets alight what can burn and is put out by water; water throws loose water, which puts fire out; wind knocks things three times as hard; earth knocks them two and a half times as hard and its ground attack throws them into the air. In a level without physics it does nothing.",
     "Heroes have no \"voice\" yet, so with Pocket TTS they use speech.pocket.defaultVoice from the site configuration, or stay silent if that is null. Add \"voice\" to a hero, or to defaults, to give one (see the note in npcs.json).",
     "Boxes are in pixels relative to the actor's pivot (feet, on the ground line) for an actor facing right: x is the left edge, y is the top edge (negative is up). They mirror with the sprite.",
     "body and crouchBody are the collision boxes. An ability's box is active during the melee or area event window of its animation.",
@@ -78,14 +79,14 @@
       "crouchBody": { "x": -14, "y": -31, "w": 19, "h": 31 },
       "abilities": {
         "attack1": {
-          "type": "area",
+          "element": "fire", "type": "area",
           "mp": 15,
           "damage": 22,
           "air": true,
           "box": { "x": 5, "y": -48, "w": 46, "h": 34 }
         },
         "attack2": {
-          "type": "projectile",
+          "element": "fire", "type": "projectile",
           "mp": 10,
           "damage": 18,
           "projectile": { "sprite": "magic_fireball", "speed": 560, "range": 600 },
@@ -121,7 +122,7 @@
       "crouchBody": { "x": -14, "y": -31, "w": 19, "h": 31 },
       "abilities": {
         "attack1": {
-          "type": "area",
+          "element": "water", "type": "area",
           "mp": 14,
           "damage": 14,
           "effect": { "knockback": 260 },
@@ -129,7 +130,7 @@
           "box": { "x": 5, "y": -48, "w": 42, "h": 49 }
         },
         "attack2": {
-          "type": "projectile",
+          "element": "water", "type": "projectile",
           "mp": 10,
           "damage": 14,
           "projectile": { "sprite": "magic_water_ball", "speed": 500, "range": 600 },
@@ -166,7 +167,7 @@
       "crouchBody": { "x": -16, "y": -29, "w": 22, "h": 29 },
       "abilities": {
         "attack1": {
-          "type": "area",
+          "element": "wind", "type": "area",
           "mp": 12,
           "damage": 10,
           "effect": { "knockback": 420 },
@@ -174,7 +175,7 @@
           "box": { "x": 6, "y": -51, "w": 41, "h": 50 }
         },
         "attack2": {
-          "type": "projectile",
+          "element": "wind", "type": "projectile",
           "mp": 12,
           "damage": 14,
           "projectile": { "sprite": "magic_wind_slash", "speed": 600, "range": 650, "pierce": true },
@@ -210,7 +211,7 @@
       "crouchBody": { "x": -16, "y": -32, "w": 21, "h": 32 },
       "abilities": {
         "attack1": {
-          "type": "area",
+          "element": "earth", "type": "area",
           "mp": 16,
           "damage": 20,
           "groundOnly": true,
@@ -218,7 +219,7 @@
           "box": { "x": 5, "y": -40, "w": 27, "h": 41 }
         },
         "attack2": {
-          "type": "projectile",
+          "element": "earth", "type": "projectile",
           "mp": 10,
           "damage": 16,
           "projectile": { "sprite": "magic_thrown_rock", "speed": 480, "range": 520, "gravity": 900 },
