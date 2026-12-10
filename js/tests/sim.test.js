@@ -2447,3 +2447,133 @@ tests.push(
     assert(crateOf(burst).burning, 'a burst of fire did not light the crate');
   }],
 );
+
+// ------------------------------- barrels that roll, and the engine's other parts in a level
+const ROUND = { 'object/barrel': fakeObject({ physics: { shape: 'round' } }) };
+const steelCrate = (col, row) => ({ type: 'object', id: 'crate', col, row, physical: true, material: 'steel' });
+
+tests.push(
+  ['a round thing rolls on when knocked where a box stops, has no top to stand on, and still stops a shot', () => {
+    const go = (id) => {
+      const world = scene(OPEN, [{ type: 'object', id, col: 5, row: 3, physical: true }], { objects: ROUND }), thing = crateOf(world);
+      world.hero.placeAt(1 * TILE, 4 * TILE);
+      runWorld(world, {}, 30);
+      const from = thing.x;
+      world.physics.knock(thing.thing, thing.thing.last.x, thing.thing.last.y, 1, 0, 14);
+      runWorld(world, {}, 240);
+      return { world, thing, moved: thing.x - from };
+    };
+    const box = go('crate'), barrel = go('barrel');
+    assert(barrel.thing.thing.round && !box.thing.thing.round, 'the barrel is not round');
+    assert(barrel.moved > box.moved * 2 && barrel.moved > 60, `expected the barrel to roll well past where the box slid to, got ${barrel.moved.toFixed(0)} against ${box.moved.toFixed(0)} px`);
+    assert(Math.abs(barrel.thing.angle) > 1, `the barrel slid without turning (angle ${barrel.thing.angle.toFixed(2)})`);
+    assert(barrel.thing.thing.top === null && box.thing.thing.top !== null, 'a round thing offers a top to stand on');
+    const p = shot(barrel.world, 'enemy', barrel.thing.x + 300, 4 * TILE - 14, -500);
+    runWorld(barrel.world, {}, 60);
+    assert(p.gone && p.x > barrel.thing.x, 'a shot went through the barrel');
+  }],
+  ['a crate hung by a rope stays up and swings; one hung by a spring bounces and settles lower', () => {
+    const hang = (by) => {
+      const map = ['S...............', '....########....', '................', '................', '................', '################'];
+      const world = scene(map, [{ type: 'object', id: 'crate', col: 8, row: 2, physical: true, material: 'stone', hang: { by, col: 8, row: 1 } }]), crate = crateOf(world);
+      world.hero.placeAt(1 * TILE, 5 * TILE);
+      const start = crate.y;
+      let lowest = start;
+      runWorld(world, {}, 300, () => { lowest = Math.max(lowest, crate.y); });
+      return { world, crate, start, lowest, rest: crate.y };
+    };
+    const rope = hang('rope');
+    assert(rope.crate.thing.hung?.by === 'rope', 'the crate is not hung');
+    assert(rope.rest < 5 * TILE - 60 && Math.abs(rope.rest - rope.start) < 12, `the roped crate did not stay where it hangs (${rope.start.toFixed(0)} → ${rope.rest.toFixed(0)})`);
+    const x0 = rope.crate.x;
+    rope.world.physics.knock(rope.crate.thing, rope.crate.thing.last.x, rope.crate.thing.last.y, 1, 0, 30);
+    let right = x0, left = x0;
+    runWorld(rope.world, {}, 240, () => { right = Math.max(right, rope.crate.x); left = Math.min(left, rope.crate.x); });
+    assert(right > x0 + 15 && left < x0 - 5, `the roped crate did not swing both ways (${(right - x0).toFixed(0)} right, ${(x0 - left).toFixed(0)} left)`);
+    assert(rope.crate.y < 5 * TILE - 40, 'the roped crate came off its rope');
+    const spring = hang('spring');
+    assert(spring.lowest > spring.start + 2.5 && spring.lowest > spring.rest + 0.5, `the sprung crate did not drop and bounce (lowest ${(spring.lowest - spring.start).toFixed(1)} px down, at rest ${(spring.rest - spring.start).toFixed(1)})`);
+    assert(spring.rest > spring.start + 1 && spring.rest < 5 * TILE - 40, `the sprung crate did not settle a little lower, still hanging (${spring.start.toFixed(0)} → ${spring.rest.toFixed(0)})`);
+  }],
+  ['a plate turns its signal on for good; a hold plate only while something is on it; a crate and an enemy press one too', () => {
+    const world = scene(OPEN, [{ type: 'object', id: 'crate', col: 10, row: 3, physical: true }, { type: 'enemy', id: 'dummy', col: 13, row: 3 }],
+      { physics: { plates: [{ col: 3, row: 3, signal: 0 }, { col: 6, row: 3, signal: 1, hold: true }, { col: 10, row: 3, signal: 2, hold: true }, { col: 13, row: 3, signal: 3, hold: true }] }, enemy: fakeEnemy({}, STILL) });
+    const ph = world.physics, hero = world.hero;
+    hero.placeAt(1 * TILE, 4 * TILE);
+    runWorld(world, {}, 30);
+    assert(!ph.signals[0] && !ph.signals[1] && ph.signals[2] && ph.signals[3], `at the start expected only the crate's and the enemy's plates down, got ${ph.signals}`);
+    hero.placeAt(3.5 * TILE, 4 * TILE);
+    world.events.length = 0;
+    const presses = count(world, 'plate', 10);
+    assert(ph.signals[0] && presses === 1, `the hero did not press the plate (signals ${ph.signals}, ${presses} presses, grounded ${hero.body.grounded}, y ${hero.body.y})`);
+    hero.placeAt(6.5 * TILE, 4 * TILE);
+    runWorld(world, {}, 10);
+    assert(ph.signals[0] && ph.signals[1], 'the first plate did not stay on, or the hold plate did not come on');
+    hero.placeAt(1 * TILE, 4 * TILE);
+    runWorld(world, {}, 10);
+    assert(ph.signals[0] && !ph.signals[1], 'the hold plate stayed on with nobody on it');
+    world.physics.remove(crateOf(world));
+    world.enemies[0].body.x = 15 * TILE;
+    runWorld(world, {}, 10);
+    assert(!ph.signals[2] && !ph.signals[3], 'a plate stayed down after the crate and the enemy left it');
+  }],
+  ['a signal starts a fan, a tap and a magnet, and they stop when it goes off', () => {
+    const map = ['S...............', '................', '................', '................', '################'];
+    const world = scene(map, [steelCrate(10, 3), { type: 'object', id: 'crate', col: 12, row: 3, physical: true }],
+      { physics: { plates: [{ col: 1, row: 3, signal: 0, hold: true }], fans: [{ col: 3, row: 3, dir: 'right', signal: 0 }], taps: [{ col: 6, row: 1, signal: 0 }], magnets: [{ col: 9, row: 3, signal: 0 }] } });
+    const ph = world.physics, hero = world.hero;
+    hero.placeAt(14 * TILE, 4 * TILE);
+    runWorld(world, {}, 60);
+    const steel = crateOf(world, 0), wood = crateOf(world, 1), at = steel.x, woodAt = wood.x;
+    assert(ph.air(4.5 * TILE, 3.5 * TILE).x === 0 && ph.loose.count === 0 && Math.abs(steel.x - (10 * TILE + 48)) < 6, 'something was working before its signal came on');
+    hero.placeAt(1.5 * TILE, 4 * TILE);
+    runWorld(world, {}, 120);
+    assert(ph.signals[0], 'the test is wrong: the plate is not down');
+    assert(ph.air(4.5 * TILE, 3.5 * TILE).x > 100, 'the fan did not start');
+    assert(ph.loose.count > 40, `the tap did not pour (${ph.loose.count} drops)`);
+    assert(steel.x < at - 20, `the magnet did not pull the steel crate (${at.toFixed(0)} → ${steel.x.toFixed(0)})`);
+    assert(Math.abs(wood.x - woodAt) < 25, `the magnet pulled the wooden crate (${woodAt.toFixed(0)} → ${wood.x.toFixed(0)})`);
+    hero.placeAt(14 * TILE, 4 * TILE);
+    runWorld(world, {}, 10);
+    const poured = ph.loose.count;
+    runWorld(world, {}, 60);
+    assert(!ph.signals[0] && ph.air(4.5 * TILE, 3.5 * TILE).x === 0 && ph.loose.count === poured, 'the fan or the tap kept going with the signal off');
+  }],
+  ['a tap left running stops while there is still room for spell water', () => {
+    const map = ['S....', '.....', '#...#', '#...#', '#####'];
+    const world = scene(map, [], { physics: { taps: [{ col: 2, row: 0 }] } }), ph = world.physics;
+    world.hero.placeAt(0.5 * TILE, 2 * TILE);
+    runWorld(world, {}, 60 * 40, () => world.hero.placeAt(0.5 * TILE, 2 * TILE));
+    assert(ph.loose.count >= 740 && ph.loose.count <= 750, `expected the tap to stop at 750 drops, got ${ph.loose.count}`);
+    assert(ph.spray(2.5 * TILE, 1 * TILE, 0, 0, 6) === 6, 'there was no room for a spell');
+  }],
+  ['a lever with a signal turns it on, and a gate that waits for that signal opens', () => {
+    const level = mapLevel(['............', '............', 'S...........', '############']);
+    level.doc.physics = {};
+    level.doc.entities = [{ type: 'object', id: 'lever', col: 2, row: 2, signal: 3 }, { type: 'gate', id: 'g1', col: 8, row: 1, height: 2, signal: 3 }];
+    const world = new World(level, fighter(), QUIET, { ...OBJECTS, 'enemy/dummy': fakeEnemy() });
+    runWorld(world, {}, 5);
+    assert(!world.gates[0].open && !world.physics.signals[3], 'the gate was open or the signal on at the start');
+    walkTo(world, 2);
+    runWorld(world, i => ({ interact: i === 0 }), 120);
+    assert(world.physics.signals[3], 'the lever did not turn the signal on');
+    assert(world.gates[0].open, 'the gate did not open on the signal');
+    // A saved game keeps the signal.
+    const again = new World(level, fighter(), QUIET, { ...OBJECTS, 'enemy/dummy': fakeEnemy() });
+    again.restore(JSON.parse(JSON.stringify(world.snapshot())));
+    runWorld(again, {}, 5);
+    assert(again.physics.signals[3] && again.gates[0].open, 'the loaded game lost the signal or the open gate');
+  }],
+  ['a driven gear turns, turns a gear it touches the other way, and one that waits for a signal waits', () => {
+    const world = scene(TALL, [], { physics: { gears: [{ col: 6, row: 3, radius: 50, speed: 2 }, { col: 7, row: 3, radius: 46 }, { col: 12, row: 3, radius: 50, speed: 2, signal: 2 }] } }), ph = world.physics;
+    world.hero.placeAt(1 * TILE, 6 * TILE);
+    runWorld(world, {}, 120);
+    const [a, b, c] = ph.gears;
+    assert(a.angle > 1, `the driven gear did not turn clockwise (angle ${a.angle.toFixed(2)})`);
+    assert(b.angle < -0.5, `the gear it touches did not turn the other way (angle ${b.angle.toFixed(2)})`);
+    assert(Math.abs(c.angle) < 0.05, 'the waiting gear turned before its signal');
+    ph.setSignal(2);
+    runWorld(world, {}, 120);
+    assert(c.angle > 1, 'the waiting gear did not start on its signal');
+  }],
+);

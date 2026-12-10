@@ -85,8 +85,12 @@ export class World {
         this.gates.push({ id: placed.id, rect, open: false, locked: Boolean(placed.locked), col: placed.col, row: placed.row, height,
           block: this.physics?.addBlock(rect) ?? null });
         level.dynamic.push(rect);
+        // A gate may wait for a signal instead of a lever or a key.
+        if (Number.isInteger(placed.signal)) this.gates[this.gates.length - 1].signal = placed.signal;
       }
     }
+    // Everything the level starts with is in: the engine can be made.
+    this.physics?.start();
   }
 
   /**
@@ -108,6 +112,7 @@ export class World {
         used: o.state === 'used', locked: o.locked, cooldown: round(o.cooldown), ...(o.thing && { at: this.physics.placeOf(o) }) })),
       loose: this.objects.filter(o => o.slot == null && !o.gone && o.state === 'idle').map(o => ({ id: o.typeId, x: round(o.x), y: round(o.y) })),
       gates: this.gates.map(gate => gate.open),
+      signals: this.physics ? [...this.physics.latched] : undefined,
     };
   }
 
@@ -147,6 +152,7 @@ export class World {
       gate.open = true; this.unblock(gate.rect);
       if (gate.block) { this.physics.removeBlock(gate.block); gate.block = null; }
     });
+    for (const [i, on] of (snap.signals ?? []).entries()) if (on) this.physics?.setSignal(i);
     this.projectiles = []; this.events = [];
   }
 
@@ -194,7 +200,7 @@ export class World {
     if (this.physics && placed.physical) {
       // The physics moves it: it falls, can be pushed and stood on, and floats if it is light enough.
       object.material = materialOf(object, placed);
-      this.physics.add(object, object.material);
+      this.physics.add(object, object.material, placed.hang ?? null);
     } else if (object.g.solid) {
       object.solid = { ...object.rect(), kind: 'solid' };
       this.level.dynamic.push(object.solid);
@@ -364,6 +370,8 @@ export class World {
       this.dropLoot(object.loot, object.x, object.y);
     } else if (kind === 'switch') {
       for (const gate of this.gates) if (gate.id === object.link) this.openGate(gate);
+      // A lever may turn a signal on as well, for the fans, taps, magnets, gears and gates that wait for it.
+      if (object.signal !== null) this.physics?.setSignal(object.signal);
     } else if (kind === 'minigame') {
       // A hero who was knocked away or struck down while sitting down does not get the game; the object is ready again.
       if (this.hero.dead || !overlap(this.hero.bodyRect(), object.rect(24))) { object.abandoned = true; return; }
@@ -444,6 +452,9 @@ export class World {
     this.events.push(...hero.events.splice(0));
     if (this.physics) {
       // A thing that is breaking up or has gone is no longer the physics' to move.
+      // Enemies' feet, for the pressure plates; and gates that wait for a signal open when it comes on.
+      for (const enemy of this.enemies) if (!enemy.dead && !enemy.hover && enemy.body.grounded) this.physics.standers.push({ x: enemy.body.x, y: enemy.body.y });
+      for (const gate of this.gates) if (!gate.open && gate.signal !== undefined && this.physics.signals[gate.signal]) this.openGate(gate);
       for (const object of this.objects) if (object.thing && (object.gone || object.state === 'vanishing' || (object.state === 'using' && object.g.behaviour === 'breakable'))) this.physics.remove(object);
       this.physics.step(hero, dt);
       this.events.push(...this.physics.events);

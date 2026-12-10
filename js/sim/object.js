@@ -20,6 +20,7 @@ export class WorldObject {
     this.g = entity.gameplay;
     this.x = x; this.y = y;
     this.link = placed.link ?? null;          // gate a lever opens
+    this.signal = Number.isInteger(placed.signal) ? placed.signal : null;   // signal a lever turns on, in a level with physics
     this.locked = Boolean(placed.locked);     // needs a key
     this.loot = placed.loot ?? this.g.loot ?? [];
     this.hidden = placed.appears === 'boss_defeated';   // the relic waits for the boss

@@ -571,6 +571,14 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 - `fans` are `{ col, row, dir }` with `dir` one of `right`, `left`, `up`, `down`: a grate against the back of its tile that blows for 7 m (336 px), 10 m/s at the grate falling to nothing at the end, in a stream as wide as the tile.
 - `fires` are rectangles in tiles (`cols` and `rows` default to 1; `inset` lowers the top) that burn for ever unless loose water puts them out.
 - `water` are rectangles in tiles filled with loose water when the level starts. A level's water is held to 720 drops, about 9 m², a little over two whole tiles: ask for more and every body of water is made shallower by the same share.
+- **Signals.** There are four, numbered 0 to 3. A fan, tap, magnet or gear with a `signal` works only while that signal is on.
+- `plates` are `{ col, row, signal, hold }`: a pressure plate on the floor of its tile. The hero, an enemy standing on it, or a physical thing lying on it presses it. Pressed once, it turns its signal on for good; with `"hold": true` the signal is on only while something is on it.
+- A `lever` object placed with `"signal": n` turns that signal on for good when pulled. A `gate` placed with `"signal": n` opens when that signal comes on, and stays open.
+- `taps` are `{ col, row, dir, signal }`: a pipe at the top of its tile that pours loose water the way it points (down unless told), 40 drops a second. Taps stop at 750 drops, leaving room for spells.
+- `magnets` are `{ col, row, signal }`: a block in the middle of its tile that pulls steel things from up to 5 m (240 px), six times as hard as the engine's usual magnet. Only things placed with `"material": "steel"` are pulled.
+- `gears` are `{ col, row, radius, speed, signal }`: a toothed wheel of that radius in pixels (60 if not given) on a pin through the middle of its tile. One with a `speed` (radians a second, clockwise) is driven; gears that touch turn each other.
+- A physical object placed with `"hang": { "by": "rope" | "spring", "col": c, "row": r }` hangs from the middle of the underside of that tile, at the length it starts with. A rope lets it swing; a spring lets it bounce.
+- An object whose catalog entry has `"physics": { "shape": "round" }` is a circle, not a box: it rolls. The barrel is.
 - An object placed with `"physical": true` is moved by the engine. Its shape is its `box` from `data/objects.json`; what it is made of comes from the level's `material`, else the catalog's `physics.material`, else wood. The materials are the engine's: wood, stone, steel, rubber, foam, ice, cardboard, glass. Weight, grip, bounce and whether it floats all follow from that.
 - Such an object keeps its other behaviour. A physical crate can still be broken for its loot.
 
@@ -641,6 +649,10 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 - **Fire, wind and earth do not break a physical crate open;** they burn, blow or throw it. A crate that burns away leaves no loot. Water and attacks with no element break it as before.
 - **Spell water** dries up after 15 seconds, and the oldest of it gives way when the engine's 900 drops are all in use. A level's own water never does: it is held to 720 drops (if a level asks for more, each body of water is made shallower by the same share), so there is always room for spells.
 
+**When the engine is made.** The bridge builds the engine's scene as the level is read, and makes the engine once everything the level starts with is in (`start`, or the first time the engine is needed). That is what lets a thing be joined to the background by a rope or a spring, which the engine can only do when it is made.
+
+**Signals.** The bridge keeps the four signals: one is on if it has been turned on for good (a lever, or a plate that does not need holding) or a hold plate for it is down now. Each change is passed to the engine, which starts and stops what waits for it. Saved games keep the signals that are on for good.
+
 **Order within a step:** the hero moves by our rules (with the push limit applied) → things that are breaking are taken out of the engine → the mirror is steered and the hero's weight applied → the engine steps → every thing's place and tilt are read back, its platform moved, and the hero carried.
 
 **Saved games** keep each physical thing's place and tilt; it is put back at rest.
@@ -653,12 +665,12 @@ Status: **first step built.** One test room, crates and barrels, still water. Ev
 - A swimmer cannot push a floating thing that is against a bank; it has to leap over it.
 - An enemy shoving a thing cannot be seen to lean: it uses its walking frames.
 - Enemies are not pinned or squashed by a thing at rest on them, only hurt by one that lands fast.
-- Only boxes. A barrel is a box the size of its art, so it does not roll.
-- Not wired in from the engine: taps, magnets, ropes, springs, gears, switches and signals, heaters, ice that melts, smoke and fog.
+- Not wired in from the engine: heaters, ice that melts, smoke and fog, conveyors, trampolines, launchers, trapdoors, sliders and pistons, pulleys, timers and rules, and things that break into pieces.
+- A round thing has no top to stand on, and its sprite is the upright barrel turned as it rolls. A hung thing goes back to where the level hung it when a saved game is loaded. Things added while playing cannot be hung.
+- The hero cannot stand on a gear, be carried by one, or grab a rope. Plates do not feel loose water.
 - A water spell does not make a pool to swim in (its water dries up). The lich's bolts and the Death Monarch's have no element: their art is neither fire nor water.
 - The knock strengths, the water in a spell, burn and drowning rates and fan strength are numbers nobody has played.
 - Loose water is small (a level's own is held to 720 drops, under three tiles' worth) and is not saved: a loaded game starts it again where the level put it. Enemies in it behave as in a pool.
-- Fans always blow; nothing switches one off.
 - The engine simulates every thing in the level all the time. Long levels will need far-off things put to sleep.
 - Pools, loose water, flames and fans are drawn as plain shapes, not art, and not in the engine's own style. Loose water is redrawn drop by drop every frame; its cost has not been measured.
 - No art for wet, broken or half-sunk things beyond tilting the sprite.
@@ -1158,7 +1170,7 @@ Built as described in §7.1.
 
 | File | What it does |
 |---|---|
-| `vendor/physics-workshop.mjs` | The engine, as one file (320 kB). Rebuilt for the sixth to eighth steps: it reports the air's movement and the size of a drop, can set a thing alight and light a put-out fire again, can throw water that dries up, and can blow loose water about. |
+| `vendor/physics-workshop.mjs` | The engine, as one file (321 kB). Rebuilt for the sixth to ninth steps: it reports the air's movement and the size of a drop, can set a thing alight and light a put-out fire again, can throw water that dries up and blow loose water about, lets a game turn signals on and off, keeps room free of taps, and can make magnets stronger. |
 | `js/sim/physicsBridge.js` | Tiles to fixed bodies; objects to moving bodies; the hero's mirror, push limit and weight; tops offered back as platforms; pools. |
 | `js/sim/world.js` | Makes a bridge for a level that asks for one; hands over objects placed `physical`; steps it after the hero; keeps things' places in saved games. |
 | `js/sim/hero.js` | Asks the bridge how fast it may go when shoving, and how deep in water it is; wades, floats, swims, dives and leaps out (second step). |
@@ -1181,6 +1193,8 @@ Tested in `tests.html` (15 tests): a level without `physics` is untouched; tiles
 **Seventh step, the mages' elements** (9 more tests): a fire shot lights a wooden crate and leaves it whole where a plain shot breaks it; it does not light stone and goes out in water; a water shot leaves 6 drops, stops at flames, and puts out a fire and a burning crate; wind and earth shots knock a crate much further than a plain shot and do not break it; the four area abilities light, throw a wave, blow away and throw up; a hero whose ability has an element uses it when cast; in a level without physics nothing changes; a level that asks for too much water is held to 720 drops and a water shot still works there; spell water dries up and gives way to newer. Played in "The elements room": the Water Mage's bolt put the fire out, and the Fire Mage's bolt set the crate burning. The first play-through found that the room's own water had used all 900 drops, so the bolt threw nothing; the 720-drop hold is the fix. Wind and earth were not played.
 
 **Eighth step, the limits of the seventh** (4 more tests): a fire shot and a fire area spell light again a fire that water put out, once the water has dried; a wind shot through flames carries fire to a crate and one with no fire does not; a gust over a fire sets alight the crate in it, and a gust sends a puddle flying; an enemy's fire bolt, fire swing and burst of fire each light a crate. Played for errors only: the Wind Mage's cast through the fire ran, but the crate it was aimed at was off the screen in the picture, so that was not seen.
+
+**Ninth step, barrels that roll and the engine's other parts** (7 more tests): a round thing rolls on where a box stops, turns as it goes, has no top, and stops a shot; a stone crate on a rope stays up and swings both ways, and one on a spring bounces and settles a little lower; a plate turns its signal on for good, a hold plate only while the hero, a crate or an enemy is on it; one signal starts a fan, a tap and a magnet, which pulls a steel crate and not a wooden one, and they stop when it goes off; a tap left running stops at 750 drops with room for a spell; a lever turns a signal on, a gate waiting for it opens, and a loaded game keeps both; a driven gear turns clockwise, turns the gear it touches the other way, and one waiting for a signal waits. New level `levels/machine-room.json`, "The machine room". Played: the plate was pressed and the hero went on through the gate; the barrel rolled when pushed; the stone crate hung on its rope; the lever started the tap, which filled the pit, where the barrel floated and the hero swam. The magnet, the gears and the crate on a spring were not reached in play.
 
 Also played in the real game with the Water Mage: up the stairs, both crates shoved off the ledge, on into the pit, where they float.
 

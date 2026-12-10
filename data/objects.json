@@ -115,7 +115,7 @@
       "behaviour": "breakable",
       "hp": 1,
       "solid": true,
-      "physics": { "material": "wood" },
+      "physics": { "material": "wood", "shape": "round" },
       "loot": [
         { "object": "gold_coin", "chance": 0.2 },
         { "object": "space_potion", "chance": 0.1 }

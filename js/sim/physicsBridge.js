@@ -67,8 +67,19 @@ const SPELL_WATER = 15;
 const FAN_DEPTH = 18;
 /** Quarter turns anticlockwise from pointing right, as the engine counts a fan's direction. */
 const TURNS = { right: 0, up: 1, left: 2, down: 3 };
+/** How many signals there are (the engine's own number). */
+export const SIGNALS = 4;
+/** How thick a pressure plate is (px), and how many drops are kept free of taps for spells. */
+const PLATE_DEPTH = 10;
+const SPELL_ROOM = 150;
+/** How hard a gear's motor turns (N·m). */
+const GEAR_TORQUE = 60;
+/** Magnets are this many times the engine's usual strength: at a tile's distance the usual pull cannot overcome a steel crate's grip on the floor. */
+const MAGNET_TIMES = 6;
+const signalOf = (v) => (Number.isInteger(v) && v >= 0 && v < SIGNALS ? v : undefined);
 
 const STILL_AIR = Object.freeze({ x: 0, y: 0 });
+const NO_WATER = Object.freeze({ count: 0, x: [], y: [], vx: [], vy: [] });
 
 export class PhysicsBridge {
   /**
@@ -94,8 +105,8 @@ export class PhysicsBridge {
       // A grate against the back of its tile, blowing across the tile and beyond.
       const rect = dir === 'right' ? { l, t, r: l + FAN_DEPTH, b: t + TILE } : dir === 'left' ? { l: l + TILE - FAN_DEPTH, t, r: l + TILE, b: t + TILE }
         : dir === 'up' ? { l, t: t + TILE - FAN_DEPTH, r: l + TILE, b: t + TILE } : { l, t, r: l + TILE, b: t + FAN_DEPTH };
-      doc.bodies.push({ id: `@fan${i}`, kind: 'fixed', material: 'steel', shapes: [box(rect)], pose: centre(rect), props: { role: 'fan', dir: TURNS[dir] } });
-      return { rect, dir };
+      doc.bodies.push({ id: `@fan${i}`, kind: 'fixed', material: 'steel', shapes: [box(rect)], pose: centre(rect), props: { role: 'fan', dir: TURNS[dir], signal: signalOf(f.signal) } });
+      return { rect, dir, signal: signalOf(f.signal) };
     });
     // ---- fire: places that burn for ever, unless loose water puts them out
     /** Fires: {id, rect, out} in pixels. */
@@ -114,11 +125,46 @@ export class PhysicsBridge {
       const rect = { ...r, t: r.b - (r.b - r.t) * share };
       doc.bodies.push({ id: `@water${i}`, kind: 'fixed', material: 'ice', shapes: [box(rect)], pose: centre(rect), props: { role: 'liquid' } });
     }
-    this.engine = createPlanckWorld(doc);
+    // ---- taps: pour loose water the way they point (down unless told), while their signal is on if they have one
+    /** Taps: {rect, dir, signal} in pixels. */
+    this.taps = (settings.taps ?? []).map((t, i) => {
+      const x = (t.col + 0.5) * TILE, y = t.row * TILE + 20, dir = t.dir in TURNS ? t.dir : 'down';
+      const rect = { l: x - 16, t: y - 16, r: x + 16, b: y + 16 };
+      doc.bodies.push({ id: `@tap${i}`, kind: 'fixed', material: 'steel', shapes: [box(rect)], pose: centre(rect), props: { role: 'tap', dir: TURNS[dir], signal: signalOf(t.signal) } });
+      return { rect, dir, signal: signalOf(t.signal) };
+    });
+    // ---- magnets: pull steel things towards them from up to 5 m (240 px), while their signal is on if they have one
+    /** Magnets: {rect, signal} in pixels. */
+    this.magnets = (settings.magnets ?? []).map((m, i) => {
+      const x = (m.col + 0.5) * TILE, y = (m.row + 0.5) * TILE;
+      const rect = { l: x - 24, t: y - 24, r: x + 24, b: y + 24 };
+      doc.bodies.push({ id: `@magnet${i}`, kind: 'fixed', material: 'steel', shapes: [box(rect)], pose: centre(rect), props: { role: 'magnet', signal: signalOf(m.signal) } });
+      return { rect, signal: signalOf(m.signal) };
+    });
+    // ---- gears: toothed wheels on a pin in the wall. One with a speed is driven; gears that touch turn each other.
+    /** Gears: {id, x, y, r, angle} in pixels and radians as seen on screen. */
+    this.gears = (settings.gears ?? []).map((g, i) => {
+      const x = (g.col + 0.5) * TILE, y = (g.row + 0.5) * TILE, r = g.radius ?? 60, id = `@gear${i}`;
+      doc.bodies.push({ id, kind: 'dynamic', material: 'steel', shapes: [{ type: 'circle', r: mx(r) }], pose: { x: mx(x), y: my(y), angle: 0 }, props: { role: 'gear' } });
+      const driven = Boolean(g.speed);
+      doc.joints.push({ id: `@axle${i}`, type: 'revolute', a: id, b: null, anchor: [mx(x), my(y)],
+        params: driven ? { motor: true, motorSpeed: -g.speed,          // the engine counts anticlockwise as seen on screen; a level's speed is clockwise
+           maxTorque: GEAR_TORQUE, ...(signalOf(g.signal) !== undefined ? { waitFor: signalOf(g.signal) } : {}) } : {} });
+      return { id, x, y, r, angle: 0 };
+    });
+    // ---- pressure plates: on the floor of their tile. Each turns a signal on: for good once pressed, or (hold) only while something is on it.
+    /** Plates: {rect, signal, hold, down} in pixels. */
+    this.plates = (settings.plates ?? []).map(p => ({ rect: { l: p.col * TILE + 8, t: (p.row + 1) * TILE - PLATE_DEPTH, r: (p.col + 1) * TILE - 8, b: (p.row + 1) * TILE }, signal: signalOf(p.signal) ?? 0, hold: Boolean(p.hold), down: false }));
+    /** Which signals are on, and which have been turned on for good (by a lever, or a plate that does not need holding). */
+    this.signals = Array(SIGNALS).fill(false);
+    this.latched = Array(SIGNALS).fill(false);
+    /** The scene the engine will be made from. The engine is made at `start`, or the first time it is needed, so that the level's things and what they hang from can go in first. */
+    this.doc = doc;
+    this.started = null;
     /** Everything alight now, as rectangles in pixels: the fires that are not out, and things that have caught. */
     this.flames = this.fires.map(f => f.rect);
     /** Loose water as the engine has it: the first `count` of x and y, in metres with y up. */
-    this.loose = this.engine.drops();
+    this.loose = NO_WATER;
     /** Objects the engine moves, by engine id. */
     this.things = new Map();
     this.nextId = 1;
@@ -131,6 +177,8 @@ export class PhysicsBridge {
     this.knocks = [];
     /** Weights of those standing on things, waiting for the next step: {id, weight, x, y}. */
     this.presses = [];
+    /** Where enemies are standing, for the pressure plates: {x, y} of their feet, given afresh each step. */
+    this.standers = [];
     /** How much is resting on the hero's head, in kg. Worked out at each step. */
     this.burden = 0;
     this.dt = 1 / 60;
@@ -144,6 +192,7 @@ export class PhysicsBridge {
   thingAt(x, y, r = 0) {
     for (const thing of this.things.values()) {
       const dx = x - thing.last.x, dy = y - thing.last.y;
+      if (thing.round) { if (Math.hypot(dx, dy) <= thing.hw + r) return thing; continue; }
       const c = Math.cos(thing.angle), n = Math.sin(thing.angle);
       if (Math.abs(dx * c + dy * n) <= thing.hw + r && Math.abs(-dx * n + dy * c) <= thing.hh + r) return thing;
     }
@@ -248,17 +297,59 @@ export class PhysicsBridge {
   }
 
   /** Hand an object over to the engine. Its box in data/objects.json is its shape. */
-  add(object, material = 'wood') {
+  /**
+   * The engine. Made the first time it is asked for, from everything put into the scene so far.
+   */
+  get engine() {
+    if (!this.started) this.start();
+    return this.started;
+  }
+
+  /** Make the engine. The world calls this once the level's things are in; anything added later goes straight to the engine. */
+  start() {
+    if (this.started) return;
+    this.started = createPlanckWorld(this.doc);
+    this.started.reserve(SPELL_ROOM);
+    this.started.magnetism(MAGNET_TIMES);
+    this.loose = this.started.drops();
+    for (const thing of this.things.values()) this.readBack(thing);
+  }
+
+  /**
+   * Turn a signal on for good, as a lever does. Fans, taps, magnets and gears that wait for it start; a gate that waits for it opens.
+   */
+  setSignal(signal) {
+    if (signalOf(signal) !== undefined) this.latched[signal] = true;
+  }
+
+  /**
+   * Hand an object over to the engine. Its box in data/objects.json is its shape; a catalog entry
+   * with `physics.shape: "round"` is a circle instead, and rolls.
+   * @param {{by: 'rope'|'spring', col: number, row: number} | null} [hang]  hang it from the underside of a tile (only for things in the level from the start)
+   */
+  add(object, material = 'wood', hang = null) {
     const r = object.rect();
     const id = `@thing${this.nextId++}`;
-    this.engine.add({ id, kind: 'dynamic', material, shapes: [box(r)], pose: centre(r) });
+    const round = object.g.physics?.shape === 'round', radius = (r.r - r.l + r.b - r.t) / 4;
+    const def = { id, kind: 'dynamic', material, shapes: [round ? { type: 'circle', r: mx(radius) } : box(r)], pose: centre(r) };
+    let hung = null;
+    if (this.started) this.started.add(def);
+    else {
+      this.doc.bodies.push(def);
+      if (hang && (hang.by === 'rope' || hang.by === 'spring')) {
+        // From the middle of the thing's top to the middle of the underside of the tile named.
+        const from = { x: (r.l + r.r) / 2, y: round ? (r.t + r.b) / 2 - radius : r.t }, to = { x: (hang.col + 0.5) * TILE, y: (hang.row + 1) * TILE };
+        this.doc.joints.push({ id: `@hang${id}`, type: hang.by, a: id, b: null, anchor: [mx(from.x), my(from.y)], anchorB: [mx(to.x), my(to.y)] });
+        hung = { by: hang.by, x: to.x, y: to.y, dx: from.x - (r.l + r.r) / 2, dy: from.y - (r.t + r.b) / 2 };
+      }
+    }
     // The object's pivot is the middle of its foot; remember where that is from the middle of the box.
-    const thing = { id, object, hw: (r.r - r.l) / 2, hh: (r.b - r.t) / 2, pivot: { x: object.x - (r.l + r.r) / 2, y: object.y - (r.t + r.b) / 2 },
+    const thing = { id, object, round, hung, hw: round ? radius : (r.r - r.l) / 2, hh: round ? radius : (r.b - r.t) / 2, pivot: { x: object.x - (r.l + r.r) / 2, y: object.y - (r.t + r.b) / 2 },
       top: null, box: null, angle: 0, vx: 0, vy: 0, was: { vx: 0, vy: 0 }, nudge: 0, dx: 0, dy: 0, last: { x: (r.l + r.r) / 2, y: (r.t + r.b) / 2 }, pushed: 0, stuck: 0, mass: 0 };
     object.thing = thing;
     object.angle = 0;
     this.things.set(id, thing);
-    this.readBack(thing);
+    if (this.started) this.readBack(thing);
     return thing;
   }
 
@@ -275,7 +366,8 @@ export class PhysicsBridge {
   /** A fixed block that can be taken away again, such as a gate. Returns a handle for removeBlock. */
   addBlock(rect) {
     const id = `@block${this.nextId++}`;
-    this.engine.add({ id, kind: 'fixed', material: 'stone', shapes: [box(rect)], pose: centre(rect) });
+    const def = { id, kind: 'fixed', material: 'stone', shapes: [box(rect)], pose: centre(rect) };
+    if (this.started) this.started.add(def); else this.doc.bodies.push(def);
     return id;
   }
 
@@ -361,6 +453,22 @@ export class PhysicsBridge {
       this.engine.push(stood.id, 0, -weight, { x: mx(b.x), y: my(b.y) });
     }
 
+    // ---- signals: a plate is down while the hero, an enemy standing on it (told by the world) or a thing is on it
+    const feet = !hero.dead && b.grounded ? [{ x: b.x, y: b.y }, ...this.standers] : this.standers;
+    const now = [...this.latched];
+    for (const p of this.plates) {
+      const r = p.rect, was = p.down;
+      p.down = feet.some(f => f.x > r.l - 4 && f.x < r.r + 4 && Math.abs(f.y - r.b) <= 6)
+        || [...this.things.values()].some(t => t.box && t.box.r > r.l && t.box.l < r.r && t.box.b >= r.t - 3 && t.box.t < r.b);
+      if (p.down && !was) this.events.push({ type: 'plate', x: (r.l + r.r) / 2, y: r.t });
+      if (p.down && !p.hold) this.latched[p.signal] = true;
+      if (p.down) now[p.signal] = true;
+    }
+    this.standers.length = 0;
+    for (let i = 0; i < SIGNALS; i++) {
+      if (now[i] !== this.signals[i]) { this.signals[i] = now[i]; this.engine.signal(i, now[i]); this.events.push({ type: 'signal', signal: i, on: now[i] }); }
+    }
+
     // ---- knocks from shots and bursts since the last step, as the force that gives that impulse in one step
     for (const k of this.knocks) this.engine.push(k.id, k.jx / dt, k.jy / dt, { x: k.x, y: k.y });
     this.knocks.length = 0;
@@ -381,9 +489,9 @@ export class PhysicsBridge {
       const thing = this.things.get(m.id);
       if (!thing) continue;
       const shape = m.now?.shapes?.[0];
-      if (shape?.type === 'box') {
-        const k = px(shape.hw) / thing.hw;
-        thing.hw *= k; thing.hh = px(shape.hh); thing.pivot = { x: thing.pivot.x * k, y: thing.pivot.y * k };
+      if (shape?.type === 'box' || shape?.type === 'circle') {
+        const k = px(shape.hw ?? shape.r) / thing.hw;
+        thing.hw *= k; thing.hh = px(shape.hh ?? shape.r); thing.pivot = { x: thing.pivot.x * k, y: thing.pivot.y * k };
         thing.object.shrink = (thing.object.shrink ?? 1) * k;
       } else if (!m.now) {
         this.events.push({ type: 'burnt', x: thing.last.x, y: thing.last.y });
@@ -400,6 +508,7 @@ export class PhysicsBridge {
       thing.burning = thing.object.burning = now;
     }
     this.loose = this.engine.drops();
+    for (const g of this.gears) { const s = this.engine.get(g.id); if (s) g.angle = -s.angle; }
 
     // ---- bring the objects back
     for (const thing of this.things.values()) {
@@ -608,7 +717,7 @@ export class PhysicsBridge {
     const quarter = Math.round(angle / (Math.PI / 2));
     const tilt = Math.abs(angle - quarter * Math.PI / 2);
     const r = thing.box = this.bounds(thing, s);
-    if (tilt < FLAT) {
+    if (tilt < FLAT && !thing.round) {
       const top = { l: r.l, t: r.t, r: r.r, b: r.t + 12, kind: 'platform' };
       if (thing.top) Object.assign(thing.top, top);
       else { thing.top = top; this.level.dynamic.push(top); }
@@ -624,9 +733,10 @@ export class PhysicsBridge {
   /** Put a thing back where a saved game had it, at rest. */
   place(object, at, material = 'wood') {
     const thing = object.thing;
-    if (!thing) return;
+    // (A thing that hangs stays where the level hung it: taking it out of the engine would cut its rope.)
+    if (!thing || thing.hung) return;
     this.engine.remove(thing.id);
-    this.engine.add({ id: thing.id, kind: 'dynamic', material, shapes: [{ type: 'box', hw: mx(thing.hw), hh: mx(thing.hh) }], pose: { x: mx(at.x), y: my(at.y), angle: -(at.angle ?? 0) } });
+    this.engine.add({ id: thing.id, kind: 'dynamic', material, shapes: [thing.round ? { type: 'circle', r: mx(thing.hw) } : { type: 'box', hw: mx(thing.hw), hh: mx(thing.hh) }], pose: { x: mx(at.x), y: my(at.y), angle: -(at.angle ?? 0) } });
     thing.last = { x: at.x, y: at.y };
     this.readBack(thing);
     thing.dx = thing.dy = 0;

@@ -345,6 +345,52 @@ export class WorldView {
         g.moveTo(x, y).lineTo(x + sx * len, y + sy * len).stroke({ color: 0xdfe9f2, alpha: 0.35 * (1 - along / 336), width: 2 });
       }
     }
+    // Pressure plates: a slab on the floor, lower and lit when something is on it.
+    for (const p of physics.plates) {
+      const r = p.rect, sink = p.down ? 5 : 0;
+      g.rect(r.l, r.t + sink, r.r - r.l, r.b - r.t - sink).fill({ color: p.down ? 0xd8b24a : 0x8a7a55 }).stroke({ color: 0x2a2416, width: 2 });
+    }
+    // Taps: a short pipe with a spout on the side it pours from.
+    for (const tp of physics.taps) {
+      const r = tp.rect, on = tp.signal === undefined || physics.signals[tp.signal];
+      g.rect(r.l, r.t, r.r - r.l, r.b - r.t).fill({ color: 0x7b8791 }).stroke({ color: 0x1c2228, width: 2 });
+      const cx = (r.l + r.r) / 2, cy = (r.t + r.b) / 2, sx = tp.dir === 'right' ? 1 : tp.dir === 'left' ? -1 : 0, sy = tp.dir === 'up' ? -1 : tp.dir === 'down' ? 1 : 0;
+      g.rect(cx + sx * 16 - 7, cy + sy * 16 - 7, 14, 14).fill({ color: on ? 0x3f7fc0 : 0x3a434b }).stroke({ color: 0x1c2228, width: 2 });
+    }
+    // Magnets: a red and blue block, with a glow when it is pulling.
+    for (const m of physics.magnets) {
+      const r = m.rect, on = m.signal === undefined || physics.signals[m.signal], mid = (r.l + r.r) / 2;
+      if (on) g.circle(mid, (r.t + r.b) / 2, 34 + Math.sin(t * 6) * 3).fill({ color: 0xbcd6ff, alpha: 0.18 });
+      g.rect(r.l, r.t, mid - r.l, r.b - r.t).fill({ color: on ? 0xd6453d : 0x7a4743 });
+      g.rect(mid, r.t, r.r - mid, r.b - r.t).fill({ color: on ? 0x3d6fd6 : 0x434f7a });
+      g.rect(r.l, r.t, r.r - r.l, r.b - r.t).stroke({ color: 0x15181c, width: 2 });
+    }
+    // Gears: a toothed wheel that turns with the engine's.
+    for (const gear of physics.gears) {
+      const teeth = Math.max(8, Math.round(gear.r / 7));
+      for (let i = 0; i < teeth; i++) {
+        const a = gear.angle + (i / teeth) * Math.PI * 2, c = Math.cos(a), n = Math.sin(a);
+        g.moveTo(gear.x + c * (gear.r - 4), gear.y + n * (gear.r - 4)).lineTo(gear.x + c * (gear.r + 6), gear.y + n * (gear.r + 6)).stroke({ color: 0x9aa7b3, width: 7 });
+      }
+      g.circle(gear.x, gear.y, gear.r - 2).fill({ color: 0x6b7782 }).stroke({ color: 0x1c2228, width: 2 });
+      for (let i = 0; i < 4; i++) { const a = gear.angle + i * Math.PI / 2; g.moveTo(gear.x, gear.y).lineTo(gear.x + Math.cos(a) * (gear.r - 8), gear.y + Math.sin(a) * (gear.r - 8)).stroke({ color: 0x3a434b, width: 4 }); }
+      g.circle(gear.x, gear.y, 6).fill({ color: 0x1c2228 });
+    }
+    // Ropes and springs that things hang from.
+    for (const thing of physics.things.values()) {
+      const h = thing.hung;
+      if (!h) continue;
+      const c = Math.cos(thing.angle), n = Math.sin(thing.angle);
+      const x = thing.last.x + h.dx * c - h.dy * n, y = thing.last.y + h.dx * n + h.dy * c;
+      if (h.by === 'rope') g.moveTo(h.x, h.y).lineTo(x, y).stroke({ color: 0xb89a6a, width: 3 });
+      else {
+        const len = Math.hypot(x - h.x, y - h.y) || 1, ux = (x - h.x) / len, uy = (y - h.y) / len, coils = 9;
+        g.moveTo(h.x, h.y);
+        for (let i = 1; i < coils; i++) { const side = (i % 2 ? 1 : -1) * 7; g.lineTo(h.x + ux * len * i / coils - uy * side, h.y + uy * len * i / coils + ux * side); }
+        g.lineTo(x, y).stroke({ color: 0xc9d2da, width: 2 });
+      }
+      g.circle(h.x, h.y, 4).fill({ color: 0x1c2228 });
+    }
     // Fire: tongues of flame that flicker, over each place alight.
     for (const r of physics.flames) {
       const n = Math.max(3, Math.round((r.r - r.l) / 14));

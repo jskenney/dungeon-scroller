@@ -6014,7 +6014,10 @@ var js = class {
 			t.owed += 40 * e;
 			let r = this.arrow(t.body, t.def), i = Ya(t.def), a = ((t.def.props?.dir ?? 0) % 2 == 0 ? i.maxX - i.minX : i.maxY - i.minY) / 2, o = t.body.getWorldPoint(t.at), s = t.body.getLinearVelocity();
 			for (; t.owed >= 2;) {
-				t.owed -= 2;
+				if (t.owed -= 2, this.fluid.count + 2 > 900 - this.spare) {
+					t.owed = 0;
+					break;
+				}
 				let e = !1;
 				for (let t of [-.06, ks]) {
 					let n = a + .08;
@@ -6316,6 +6319,17 @@ var js = class {
 			body: t.id
 		}), !0;
 	}
+	signal(e, t) {
+		e >= 0 && e < this.on.length && this.setSignal(e, t);
+	}
+	spare = 0;
+	magnetic = 1;
+	magnetism(e) {
+		this.magnetic = Math.max(0, e);
+	}
+	reserve(e) {
+		this.spare = Math.max(0, e);
+	}
 	relight(e) {
 		let t = this.blazes.find((t) => t.id === e);
 		return t ? (t.out = !1, !0) : !1;
@@ -6417,7 +6431,7 @@ var js = class {
 				if (t.body === e) continue;
 				let n = t.from.x - o.x, r = t.from.y - o.y, i = Math.hypot(n, r);
 				if (i >= 5 || i < 1e-6) continue;
-				let a = e.getMass() * 12 / Math.max(i, bs) ** 2 / i;
+				let a = e.getMass() * 12 * this.magnetic / Math.max(i, bs) ** 2 / i;
 				u += n * a, d += r * a, this.note(e, "magnet", n * a, r * a, this.info.get(t.body)?.id), t.body.isDynamic() && (t.body.applyForce(new m(-n * a, -r * a), t.from, !0), this.note(t.body, "magnet", -n * a, -r * a, this.info.get(e)?.id));
 			}
 			for (let n of t) {
