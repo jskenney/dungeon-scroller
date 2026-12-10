@@ -53,6 +53,8 @@ const KNOCK_MOST = 1.5;
 const CRUSH_SPEED = 4;
 const CRUSH = 3.5;
 const CRUSH_MOST = 80;
+/** Things resting on the hero's head that weigh this much (kg) or more between them pin the hero: it cannot jump, and it is hurt while it stays under them. */
+export const PIN_WEIGHT = 1;
 /** A thing sliding or tumbling into the hero faster than this (px/s) moves the hero along with it. */
 const NUDGE_SPEED = 20;
 
@@ -85,6 +87,9 @@ export class PhysicsBridge {
     this.knocks = [];
     /** Weights of those standing on things, waiting for the next step: {id, weight, x, y}. */
     this.presses = [];
+    /** How much is resting on the hero's head, in kg. Worked out at each step. */
+    this.burden = 0;
+    this.dt = 1 / 60;
   }
 
   /**
@@ -151,6 +156,20 @@ export class PhysicsBridge {
       if (thing.box && speed >= CRUSH_SPEED) out.push({ thing, vx: v.vx, vy: v.vy, box: thing.box, damage: Math.min(CRUSH_MOST, Math.round(CRUSH * Math.sqrt(thing.mass) * speed)) });
     }
     return out;
+  }
+
+  /**
+   * An enemy leans on a thing to shove it along: a force, felt at the next step. A thing with a wall
+   * or another blocked thing in front of it cannot be shoved.
+   * @param {number} force  how hard the enemy can push, in newtons
+   * @param {number} want   the speed it would like to walk at, px/s
+   * @returns {number} how fast the enemy may walk behind it this step, px/s
+   */
+  shove(thing, dir, force, want) {
+    if (this.blockedAhead(thing, dir)) return 0;
+    const speed = thing.vx * dir;
+    if (speed < want) this.knocks.push({ id: thing.id, jx: dir * force * this.dt, jy: 0, x: mx(thing.last.x), y: my((thing.box?.b ?? thing.last.y) - 6) });     // low down, so that a tall thing slides and does not topple
+    return Math.max(0, Math.min(want, speed));
   }
 
   /**
@@ -275,6 +294,7 @@ export class PhysicsBridge {
    */
   step(hero, dt) {
     this.events.length = 0;
+    this.dt = dt;
     const b = hero.body;
     // ---- the hero's mirror: a box from just above the feet to the top of the head
     const size = `${b.w}x${b.h}`;
@@ -345,6 +365,16 @@ export class PhysicsBridge {
         const gap = dir > 0 ? (b.x - b.w / 2) - r.r : r.l - (b.x + b.w / 2);
         if (gap > 3 || gap < -b.w) continue;
         thing.nudge = dir * thing.was.vx * dir * 0.25 * thing.mass / (thing.mass + heroMass);
+      }
+    }
+
+    // ---- what is resting on the hero's head
+    this.burden = 0;
+    if (!hero.dead) {
+      const top = b.y - b.h;
+      for (const thing of this.things.values()) {
+        const r = thing.box;
+        if (r && r.r > b.x - b.w / 2 && r.l < b.x + b.w / 2 && Math.abs(r.b - top) <= 5 && Math.hypot(thing.vx, thing.vy) < 40) this.burden += thing.mass;
       }
     }
 

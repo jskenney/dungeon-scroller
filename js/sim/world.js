@@ -10,7 +10,7 @@ import { overlap } from './actor.js';
 import { makeRng } from '../level/random.js';
 import { TILE } from '../level/level.js';
 import { clipLength } from '../assets/animation.js';
-import { PhysicsBridge, materialOf } from './physicsBridge.js';
+import { PhysicsBridge, materialOf, PIN_WEIGHT } from './physicsBridge.js';
 
 export const NO_INTENTS = Object.freeze({
   dir: 0, vertical: 0, run: false, jumpHeld: false, jumpPressed: false, down: false,
@@ -425,6 +425,11 @@ export class World {
       if (Math.abs(enemy.body.x - hero.body.x) > WAKE_DISTANCE && !enemy.dead && !enemy.boss) continue;
       enemy.update(this, dt);
     }
+    // Pinned under something heavy: it hurts, twice a second, by the weight.
+    if (this.physics && !hero.dead && this.physics.burden >= PIN_WEIGHT && this.tick % 30 === 0) {
+      this.hurtHero(Math.round(this.physics.burden * 3), { x: hero.body.x }, {}, 0, 0);
+      this.events.push({ type: 'crush', x: hero.body.x, y: hero.body.y - hero.body.h });
+    }
     // A thing that lands on an enemy, or is flung into one, hurts it: the heavier and faster, the more.
     if (this.physics) {
       for (const c of this.physics.crushers()) {
@@ -434,7 +439,7 @@ export class World {
             && overlap({ l: c.box.l - 4, t: c.box.t - 4, r: c.box.r + 4, b: c.box.b + 4 }, hero.bodyRect()) ? this.physics.impact(c, hero.body) : 0;
         if (onHero) {
           hit.set(hero, this.tick);
-          this.hurtHero(onHero, { x: c.thing.last.x - Math.sign(c.vx || 1) }, {}, Math.min(320, 120 + Math.abs(c.vx)));
+          this.hurtHero(onHero, { x: c.thing.last.x - Math.sign(c.vx || 1) }, {}, Math.min(320, 120 + Math.abs(c.vx)), c.vy > Math.abs(c.vx) ? 0 : 260);
           this.events.push({ type: 'crush', x: hero.body.x, y: hero.body.y - hero.body.h });
         }
         for (const enemy of this.enemies) {
@@ -529,11 +534,11 @@ export class World {
     }
   }
 
-  hurtHero(amount, source, effect = {}, knockback = 220) {
+  hurtHero(amount, source, effect = {}, knockback = 220, lift = 260) {
     const hero = this.hero;
     const from = source.body?.x ?? source.x ?? hero.body.x;
     const direction = hero.body.x >= from ? 1 : -1;
-    const dealt = hero.takeHit(amount, direction, effect ?? {}, knockback);
+    const dealt = hero.takeHit(amount, direction, effect ?? {}, knockback, lift);
     if (!dealt) return;
     this.events.push({ type: 'damage', team: 'hero', x: hero.body.x, y: hero.body.y - hero.body.h, amount: dealt });
     if (hero.dead) this.events.push({ type: 'heroDied' });

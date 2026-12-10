@@ -1883,11 +1883,11 @@ tests.push(
 // ------------------------------------- things hurt and move the hero; enemies cope with things
 const STILL = { stats: { hp: 30, speed: 0, touchDamage: 0, score: 10 } };
 /** A level with physics from a map, raw entities and a stand-in enemy. */
-function scene(map, entities, { physics = {}, enemy = fakeEnemy() } = {}) {
+function scene(map, entities, { physics = {}, enemy = fakeEnemy(), objects = {} } = {}) {
   const level = mapLevel(map);
   level.doc.physics = physics;
   level.doc.entities = entities;
-  return new World(level, fighter(), QUIET, { ...OBJECTS, 'enemy/dummy': enemy });
+  return new World(level, fighter(), QUIET, { ...OBJECTS, ...objects, 'enemy/dummy': enemy });
 }
 const OPEN = ['S...............', '................', '................', '................', '################'];
 const count = (world, type, ticks, intents = {}, each = () => {}) => { let n = 0; runWorld(world, intents, ticks, (w, i) => { n += w.events.filter(e => e.type === type).length; w.events.length = 0; each(w, i); }); return n; };
@@ -1997,5 +1997,97 @@ tests.push(
     const hp = hero.hp, crushes = count(world, 'crush', 420, { dir: 1 });
     assert(hero.body.y > 5 * TILE && crateOf(world).y > 5 * TILE, 'the test is wrong: the hero and the crate did not both go over the edge');
     assert(crushes === 0 && hero.hp === hp, `the hero was hurt by its own crate (${crushes} crushes, hp ${hp} → ${hero.hp})`);
+  }],
+);
+
+// ------------------------------------------ shoving enemies, swimmers and drowners, and being pinned
+/** A block too tall to hop (100 px) that does not break. */
+const PILLAR = { 'object/pillar': { ...fakeObject({}), gameplay: { box: { x: -14, y: -100, w: 28, h: 100 } } } };
+const POOL3 = ['S.........', '..........', '..........', '##......##', '##......##', '##......##', '##########'];
+
+tests.push(
+  ['a chasing enemy shoves a block too tall to hop; a weak one cannot shift a stone one', () => {
+    const run = (material, hp) => {
+      const world = scene(OPEN, [{ type: 'object', id: 'pillar', col: 8, row: 3, physical: true, material }, { type: 'enemy', id: 'dummy', col: 10, row: 3 }],
+        { objects: PILLAR, enemy: fakeEnemy({}, { stats: { hp, speed: 100, touchDamage: 0, score: 1 } }) });
+      const pillar = crateOf(world), enemy = world.enemies[0], hero = world.hero;
+      hero.placeAt(4 * TILE, 4 * TILE);
+      runWorld(world, {}, 20);
+      const from = pillar.x;
+      let fastest = 0, highest = 4 * TILE;
+      // The block hides the hero, so the enemy is kept alert by hand: it has been told where the hero is.
+      runWorld(world, i => { enemy.alert = 5; return {}; }, 240, () => { fastest = Math.max(fastest, Math.abs(enemy.body.vx)); highest = Math.min(highest, enemy.body.y); hero.placeAt(4 * TILE, 4 * TILE); });
+      return { moved: from - pillar.x, gap: enemy.body.x - enemy.body.w / 2 - pillar.rect().r, hopped: highest < 4 * TILE - 10, mass: pillar.thing.mass, fastest };
+    };
+    const wood = run('wood', 30);
+    assert(!wood.hopped, 'the enemy hopped at a block too tall to hop');
+    assert(wood.moved > 40, `the enemy did not shove the wooden block along (moved ${wood.moved.toFixed(0)} px)`);
+    assert(wood.gap > -4, `the enemy walked into the block (${wood.gap.toFixed(1)})`);
+    const stone = run('stone', 30), strong = run('stone', 300);
+    assert(stone.moved < 6, `a 30-health enemy shifted a ${stone.mass.toFixed(1)} kg stone block ${stone.moved.toFixed(0)} px`);
+    assert(strong.moved > 40, `a 300-health enemy could not shift the stone block (moved ${strong.moved.toFixed(0)} px)`);
+  }],
+  ['an enemy does not shove a block that is against a wall', () => {
+    const map = ['S...............', '................', '................', '.......#........', '################'];
+    const world = scene(map, [{ type: 'object', id: 'pillar', col: 8, row: 3, physical: true }, { type: 'enemy', id: 'dummy', col: 10, row: 3 }], { objects: PILLAR });
+    const pillar = crateOf(world), enemy = world.enemies[0];
+    world.hero.placeAt(2 * TILE, 4 * TILE);
+    runWorld(world, i => { enemy.alert = 5; return {}; }, 300, () => world.hero.placeAt(2 * TILE, 4 * TILE));
+    assert(pillar.rect().l >= 8 * TILE - 1, 'the block was pushed into the wall');
+    assert(enemy.body.x - enemy.body.w / 2 >= pillar.rect().r - 4, `the enemy walked into the block (enemy ${enemy.body.x.toFixed(0)}, block ${JSON.stringify(pillar.thing.box)}, tilt ${pillar.thing.angle.toFixed(2)})`);
+  }],
+  ['an enemy that floats swims at the surface; one that walks sinks and never drowns; one that drowns dies', () => {
+    const dunk = (ai, ticks) => {
+      const world = scene(POOL3, [{ type: 'enemy', id: 'dummy', col: 5, row: 2 }], { physics: { pools: [{ col: 2, row: 3, cols: 6, rows: 3 }] }, enemy: fakeEnemy(ai, STILL) });
+      const enemy = world.enemies[0];
+      world.hero.placeAt(1 * TILE, 3 * TILE);
+      enemy.body.y = 4 * TILE; enemy.body.grounded = false;
+      runWorld(world, {}, ticks, () => world.hero.placeAt(1 * TILE, 3 * TILE));
+      return enemy;
+    };
+    const floater = dunk({ water: 'floats' }, 400);
+    const under = (floater.body.y - 3 * TILE) / floater.body.h;
+    assert(under > 0.6 && under < 0.85 && !floater.body.grounded, `expected the floater about 0.72 under, got ${under.toFixed(2)}`);
+    const walker = dunk({}, 900);
+    assert(near(walker.body.y, 6 * TILE, 2) && walker.hp === 30, `the walker should be on the bottom, unhurt (y ${walker.body.y.toFixed(0)}, hp ${walker.hp})`);
+    const early = dunk({ water: 'drowns', breath: 3 }, 200);
+    assert(early.hp === 30, `the drowner was hurt before its breath ran out (hp ${early.hp})`);
+    const drowner = dunk({ water: 'drowns', breath: 3 }, 500);
+    assert(drowner.dead, `the drowner did not drown (hp ${drowner.hp})`);
+  }],
+  ['a heavy block resting on the hero pins it and hurts it; a light crate does neither', () => {
+    const under = (material) => {
+      const world = scene(OPEN, [{ type: 'object', id: 'pillar', col: 4, row: 3, physical: true, material }], { objects: PILLAR }), hero = world.hero;
+      hero.placeAt(1 * TILE, 4 * TILE);
+      runWorld(world, {}, 30);
+      const block = crateOf(world);
+      // Set the block down on the hero's head.
+      hero.placeAt(8 * TILE, 4 * TILE);
+      runWorld(world, {}, 2);
+      world.physics.place(block, { x: 8 * TILE, y: 4 * TILE - hero.body.h - 52, angle: 0 }, material);
+      runWorld(world, {}, 60);
+      const hp = hero.hp, y = hero.body.y;
+      let highest = y;
+      runWorld(world, i => ({ jumpPressed: i === 0, jumpHeld: true }), 90, () => { highest = Math.min(highest, hero.body.y); });
+      return { burden: world.physics.burden, lost: hp - hero.hp, jumped: y - highest, pinned: hero.pinned };
+    };
+    const stone = under('stone');
+    assert(stone.burden >= 1 && stone.pinned, `the stone block is not on the hero's head (burden ${stone.burden.toFixed(2)})`);
+    assert(stone.jumped < 2, `the pinned hero jumped ${stone.jumped.toFixed(0)} px`);
+    assert(stone.lost > 0, 'being pinned did not hurt');
+    const foam = under('foam');
+    assert(!foam.pinned && foam.lost === 0, `a foam block pinned or hurt the hero (lost ${foam.lost})`);
+    assert(foam.jumped > 40, `the hero could not jump with a foam block on its head (${foam.jumped.toFixed(0)} px)`);
+  }],
+  ['a pinned hero can still walk out from under the block', () => {
+    const world = scene(OPEN, [{ type: 'object', id: 'pillar', col: 4, row: 3, physical: true, material: 'stone' }], { objects: PILLAR }), hero = world.hero;
+    hero.placeAt(8 * TILE, 4 * TILE);
+    runWorld(world, {}, 30);
+    const block = crateOf(world);
+    world.physics.place(block, { x: 8 * TILE, y: 4 * TILE - hero.body.h - 52, angle: 0 }, 'stone');
+    runWorld(world, {}, 40);
+    assert(hero.pinned, 'the test is wrong: the hero is not pinned');
+    runWorld(world, { dir: 1 }, 200);
+    assert(!hero.pinned && world.physics.burden === 0 && hero.body.x > 8 * TILE + 40, `the hero did not get out (x ${hero.body.x.toFixed(0)}, burden ${world.physics.burden.toFixed(2)})`);
   }],
 );

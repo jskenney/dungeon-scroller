@@ -9,6 +9,11 @@ import { sampleClip, clipLength, eventsOnFrame, locomotion } from '../assets/ani
 
 /** The tallest thing (px above its feet) a chasing enemy will hop onto. */
 const HOP_MOST = 80;
+/** How hard any enemy can lean on a thing (N), and how much harder for each point of its health. */
+const SHOVE = 6;
+const SHOVE_PER_HP = 0.1;
+/** What drowning takes off an enemy every half second. */
+const DROWN_DAMAGE = 5;
 /** The fastest an enemy sinks in water (px/s). */
 const SINK_SPEED = 200;
 const HIT_EVENTS = new Set(['melee', 'impact']);
@@ -265,16 +270,31 @@ export class Enemy extends Actor {
     if (barred && b.grounded && !this.hover && !this.action && this.stun <= 0 && this.state === 'chase' && inWay.box) {
       const rise = b.y - inWay.box.t;
       if (rise <= HOP_MOST) { b.vy = -Math.sqrt(2 * this.gravity * (rise + 16)); b.grounded = false; this.hop = dir; }
+      // Too tall to hop: lean on it and shove it along, as hard as this enemy can (stronger for a tougher one).
+      else b.vx = dir * world.physics.shove(inWay, dir, SHOVE + this.g.stats.hp * SHOVE_PER_HP, this.g.stats.speed * this.speedFactor * 0.6);
     }
     // Once clear of it in the air, carry on the way it was going.
     if (this.hop && !barred && !b.grounded) b.vx = this.hop * Math.max(Math.abs(b.vx), this.g.stats.speed * 0.7);
-    // Water: enemies do not swim. They sink, and walk along the bottom slowly.
+    // Water. What an enemy does in it is its `ai.water`: 'walks' (the default: it sinks and walks along
+    // the bottom, and never drowns, being dead already), 'floats' (it swims at the surface) or 'drowns'
+    // (it sinks, and once it has been right under for `ai.breath` seconds it loses health until it is out).
     const wet = this.hover ? 0 : world.physics?.waterOn(this.bodyRect())?.share ?? 0;
     this.inWater = wet;
-    if (wet > 0.2) {
+    if (wet > 0.2 && !this.dead) {
       const most = this.g.stats.speed * (wet >= 0.55 ? 0.6 : 0.8);
       if (!this.action?.leaping) b.vx = Math.max(-most, Math.min(most, b.vx));
-      if (wet >= 0.55) b.vy = Math.min(SINK_SPEED, b.vy - b.vy * Math.min(1, 3 * dt));
+      if (wet >= 0.55 && this.ai.water === 'floats') {
+        // Held up as a swimming hero is: head out, 72% under.
+        b.vy += this.gravity * (-1 - (wet - 0.72)) * dt;
+        b.vy -= b.vy * Math.min(1, 3.5 * dt);
+        b.vy = Math.max(-250, Math.min(SINK_SPEED, b.vy));
+        if (b.vy < 0) b.grounded = false;
+      } else if (wet >= 0.55) b.vy = Math.min(SINK_SPEED, b.vy - b.vy * Math.min(1, 3 * dt));
+    }
+    this.under = wet >= 0.98 && !this.dead ? (this.under ?? 0) + dt : 0;
+    if (this.ai.water === 'drowns' && this.under > (this.ai.breath ?? 4)) {
+      this.drownTick = (this.drownTick ?? 0) + dt;
+      if (this.drownTick >= 0.5) { this.drownTick = 0; world.hurtEnemy(this, DROWN_DAMAGE, { x: b.x }); }
     }
     const moved = moveBody(level, b, dt);
     if ((moved.hitWall || barred) && this.state === 'patrol' && !this.action) this.facing = -this.facing;

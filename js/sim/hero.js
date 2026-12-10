@@ -5,6 +5,7 @@
 //   { dir: -1|0|1, vertical: -1|0|1, run, jumpHeld, jumpPressed, down,
 //     attack1, attack2, attack3, teleport, fly }      (the last six are presses)
 
+import { PIN_WEIGHT } from './physicsBridge.js';
 import { Actor, overlap } from './actor.js';
 import { moveBody, isFree } from './physics.js';
 import { Projectile } from './projectile.js';
@@ -91,7 +92,7 @@ export class Hero extends Actor {
    * Be hit. direction is -1 or 1, the way the blow pushes.
    * @returns {number} damage actually dealt (0 while invulnerable)
    */
-  takeHit(amount, direction, effect = {}, knockback = 220) {
+  takeHit(amount, direction, effect = {}, knockback = 220, lift = 260) {
     const dealt = this.loseHealth(amount / this.boost('toughness'));
     if (!dealt) return 0;
     this.sinceHurt = 0;
@@ -99,7 +100,8 @@ export class Hero extends Actor {
     const b = this.body;
     this.flying = false; this.teleporting = null;
     b.vx = direction * (effect.knockback ?? knockback);
-    b.vy = -260; b.grounded = false;
+    // (No hop into the air when what hit it is on top of it.)
+    if (lift) { b.vy = -lift; b.grounded = false; }
     if (this.hp <= 0) {
       this.dead = true; this.deadTime = 0;
       this.action = { slot: 'death', t: 0, frame: -1 };
@@ -320,13 +322,16 @@ export class Hero extends Actor {
       this.swimming = this.inWater >= SWIM_DEPTH && !this.dead;
       if (wasIn === 0 && this.inWater > 0 && b.vy > 200) this.events.push({ type: 'splash', x: b.x, y: water.surface });
       if (this.swimming) this.running = false;
+      // Something heavy on its head: it can only shuffle, and cannot jump.
+      this.pinned = (world.physics?.burden ?? 0) >= PIN_WEIGHT;
+      if (this.pinned) { this.running = false; this.jumpBuffer = 0; }
 
       const wantCrouch = !this.swimming && b.grounded && intents.down && (!busy || (this.crouching && Boolean(this.action.ability?.crouch)));
       if (wantCrouch && !this.crouching) { this.crouching = true; b.h = this.crouchH; }
       else if (!wantCrouch && this.crouching) this.standUp(level);
 
       const speed = (this.crouching ? move.crawlSpeed : this.running ? move.runSpeed : move.walkSpeed) * this.speedFactor * this.boost('moveSpeed')
-        * (this.leaping ? 1 : this.swimming ? SWIM_SPEED : this.inWater > 0.2 ? WADE_SPEED : 1);
+        * (this.leaping ? 1 : this.swimming ? SWIM_SPEED : this.inWater > 0.2 ? WADE_SPEED : 1) * (this.pinned ? 0.5 : 1);
       const target = rooted ? 0 : intents.dir * speed;
       // Reeling from a hit: the knock-back carries for a moment before control returns.
       const reeling = this.action?.slot === 'hit' && this.action.t < 180;
