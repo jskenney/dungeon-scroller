@@ -1158,7 +1158,7 @@ Built as described in §7.1.
 
 | File | What it does |
 |---|---|
-| `vendor/physics-workshop.mjs` | The engine, as one file (321 kB). Rebuilt for the sixth to eighth steps: it reports the air's movement and the size of a drop, can set a thing alight and light a put-out fire again, can throw water that dries up, and can blow loose water about. |
+| `vendor/physics-workshop.mjs` | The engine, as one file (320 kB). Rebuilt for the sixth to eighth steps: it reports the air's movement and the size of a drop, can set a thing alight and light a put-out fire again, can throw water that dries up, and can blow loose water about. |
 | `js/sim/physicsBridge.js` | Tiles to fixed bodies; objects to moving bodies; the hero's mirror, push limit and weight; tops offered back as platforms; pools. |
 | `js/sim/world.js` | Makes a bridge for a level that asks for one; hands over objects placed `physical`; steps it after the hero; keeps things' places in saved games. |
 | `js/sim/hero.js` | Asks the bridge how fast it may go when shoving, and how deep in water it is; wades, floats, swims, dives and leaps out (second step). |
