@@ -32,6 +32,7 @@ Dungeon Scroller is a 2D side-scrolling action platformer that runs entirely in 
 |---|---|---|
 | Rendering | **PixiJS 8** (MIT), vendored as `vendor/pixi.min.mjs` | Batched WebGL/WebGPU sprites, nearest-neighbour sampling, filters for later lighting. No CDN, so the site is self-contained. |
 | Simulation | **Our own**, fixed 60 Hz timestep | Platformer feel, stairs, 45° slopes and one-way platforms need purpose-built collision. Has no dependency on PixiJS or the DOM, so it can later run on a server. |
+| Object physics | **Physics Workshop's engine**, vendored as `vendor/physics-workshop.mjs` | Crates, barrels and water that behave like real ones: they fall, tumble, stack, can be shoved and stood on, and float or sink by what they are made of. Used only by levels that ask for it; the hero and enemies keep our own movement, which is what makes them feel right to steer. See §7.1. |
 | Language | Plain JavaScript ES modules with JSDoc type comments | Runs directly in the browser; editors still give type hints. |
 | HUD, menus, bubbles | HTML and CSS layered over the canvas | Text stays sharp at every zoom, is easy to style, and is readable by a speech system. |
 | Audio | Web Audio API, used directly | Three buses (music, effects, voice) with independent volume. No library needed. |
@@ -68,6 +69,8 @@ DESIGN.md                  this document
 css/                       page, HUD, menu and speech-bubble styles
 js/                        game source (§5)
 vendor/pixi.min.mjs        vendored PixiJS 8.23.0 (MIT; licence in vendor/pixi.LICENSE)
+vendor/physics-workshop.mjs  vendored physics from the Physics Workshop project, which contains Planck.js (MIT);
+                           where it comes from and how to update it are in vendor/physics-workshop.NOTICE
 data/                      catalogs: which assets exist and their gameplay values (§4.2)
 levels/                    static level files (§10)
 tests.html                 in-browser simulation tests
@@ -444,6 +447,7 @@ js/
   sim/               the simulation — no PixiJS, no DOM, no fetch
     world.js         entities, fixed-step update, events out
     physics.js       movement and tile collision
+    physicsBridge.js real physics for objects, joined to the above (§7.1)
     combat.js        hit boxes, damage, status
     actor.js         state machines for players, enemies, bosses, objects
     controllers/     keyboard.js, ai.js, (future) remote.js
@@ -544,6 +548,57 @@ Entering flight plays `fly_up` once, then holds its last frame while hovering or
 
 **Scale reference** for level design and the generator: the hero is about half a tile tall; a jump clears 1.5 tiles vertically, and about 1.1 tiles horizontally at walking speed or 2 when running.
 
+### 7.1 Real physics for objects
+
+Status: **first step built.** One test room, crates and barrels, still water. Everything else in this section's "not yet" list is open.
+
+**The idea.** The hero and the enemies move by our own rules (above): fixed jump heights, a moment's grace at a ledge, stairs walked without jumping. A physics engine cannot give that feel, and it stays. But *things* are better real: a crate that falls when pushed off a ledge, tips, stacks, can be stood on, and floats. Those are handed to a physics engine, and `js/sim/physicsBridge.js` joins the two.
+
+**The engine** is the one from the Physics Workshop project (`jskenney/physics`), built there into one file and vendored here, so this site still has no build step (G4). It is used as a library: it draws nothing and touches no page. It works in metres with y up; the game works in art pixels with y down. **48 pixels are one metre** (a tile is two metres), and only the bridge converts.
+
+**A level opts in.** Nothing changes for a level without a `physics` entry, and none of the existing levels has one.
+
+```json
+"physics": { "pools": [ { "col": 14, "row": 9, "cols": 6, "rows": 1, "inset": 20 } ] },
+"entities": [
+  { "type": "object", "id": "wooden_crate", "col": 8, "row": 6, "physical": true },
+  { "type": "object", "id": "wooden_crate", "col": 24, "row": 8, "physical": true, "material": "stone" }
+]
+```
+
+- `physics` may be `{}`. `pools` are rectangles of still water in tiles; `inset` lowers the surface by that many pixels.
+- An object placed with `"physical": true` is moved by the engine. Its shape is its `box` from `data/objects.json`; what it is made of comes from the level's `material`, else the catalog's `physics.material`, else wood. The materials are the engine's: wood, stone, steel, rubber, foam, ice, cardboard, glass. Weight, grip, bounce and whether it floats all follow from that.
+- Such an object keeps its other behaviour. A physical crate can still be broken for its loot.
+
+**How the two meet.**
+
+| Meeting | How it is done |
+|---|---|
+| The level | Every solid tile, stair step, platform and slope becomes a fixed body. Whole solid tiles side by side in a row are merged into one, so there are no seams to catch on. The level's side walls are bodies too. |
+| Gates | A shut gate is a fixed body, removed when the gate opens. |
+| The hero pushes | The hero is mirrored in the engine as a body *steered* to wherever our own rules put it: it shoves what it meets and cannot itself be shoved. |
+| Pushing has weight | A hero walking into the side of a thing is held to the speed that thing can be shoved at: 110 px/s for anything up to 0.6 kg, slower in proportion above that. A thing with a wall, a shut gate or another blocked thing in front of it cannot be shoved at all. |
+| Standing on things | Each thing lying square offers its top to our own collision as a one-way platform, so the hero lands and stands on it by the ordinary rules, and is carried when it moves. A tilted thing has no top to stand on. |
+| The hero's weight | The mirror stops 6 px above the feet so that it never rests on what the hero stands on; instead the hero's weight is applied as a force at the feet. That is what sinks a floating crate under a hero. |
+| Water | A pool is the engine's still water: things lighter than water float with their density's share under the surface, heavier things sink. A thing dropping in reports a `splash` event. |
+
+**Order within a step:** the hero moves by our rules (with the push limit applied) → things that are breaking are taken out of the engine → the mirror is steered and the hero's weight applied → the engine steps → every thing's place and tilt are read back, its platform moved, and the hero carried.
+
+**Saved games** keep each physical thing's place and tilt; it is put back at rest.
+
+**It is deterministic:** the same inputs give the same result, like the rest of the simulation (tested).
+
+**Not yet.**
+
+- The hero is not affected by water: it walks along the bottom of a pool. No swimming, no drag, no drowning.
+- Enemies and projectiles ignore physical things, except that a hero's attack breaks a breakable one.
+- Nothing pushes the hero: a falling crate lands on it and stops; it does not hurt or move it.
+- Only boxes. A barrel is a box the size of its art, so it does not roll.
+- Only still water. The engine also has loose water, fire, wind, magnets, ropes, springs, gears and switches; none is wired in.
+- The engine simulates every thing in the level all the time. Long levels will need far-off things put to sleep.
+- Water is drawn as a plain blue sheet, not in the engine's own style.
+- No art for wet, broken or half-sunk things beyond tilting the sprite.
+
 ---
 
 ## 8. Combat and gameplay
@@ -640,7 +695,7 @@ Every level, whatever its origin, is the same JSON document. The game asks a `Le
 }
 ```
 
-Layer cells are indexes into `palette` (0 is empty), which keeps files small and readable. Collision comes from each tile's `shape` in the tileset JSON; a level can add an explicit `collision` layer to override it.
+A level may also have a `physics` entry, and objects placed with `"physical": true`; see §7.1. Layer cells are indexes into `palette` (0 is empty), which keeps files small and readable. Collision comes from each tile's `shape` in the tileset JSON; a level can add an explicit `collision` layer to override it.
 
 **Level editing tools.** Version 1 uses only this JSON format, written by the generator or by hand. A documented later enhancement is an importer for maps drawn in *Tiled*, a free visual map editor, so levels could be painted with a mouse instead of typed as numbers. Nothing in the format prevents this.
 
@@ -1033,6 +1088,24 @@ Both are complete games played with **stand-in art drawn in code**, until piece 
 
 With these, all six mini-game objects open a game.
 
+### 16.13 Real physics for objects (first step)
+
+Built as described in §7.1.
+
+| File | What it does |
+|---|---|
+| `vendor/physics-workshop.mjs` | The engine, as one file (319 kB). |
+| `js/sim/physicsBridge.js` | Tiles to fixed bodies; objects to moving bodies; the hero's mirror, push limit and weight; tops offered back as platforms; pools. |
+| `js/sim/world.js` | Makes a bridge for a level that asks for one; hands over objects placed `physical`; steps it after the hero; keeps things' places in saved games. |
+| `js/sim/hero.js` | Asks the bridge how fast it may go when shoving. |
+| `js/render/worldView.js` | Tilts a physical thing's sprite; draws pools over what is in them; a few drops for a splash. |
+| `levels/physics-room.json` | "The weighing room": stairs to a ledge with two crates to push off, a crate to push into a pool, a barrel, and a stone block. |
+| `data/objects.json` | Crates and barrels are wood. |
+
+Tested in `tests.html` (15 tests): a level without `physics` is untouched; tiles become the right bodies; a crate falls and rests on floor, platform and stairs; shoving moves it, more slowly than walking, and stone more slowly than wood; a crate goes off a ledge; a wall or shut gate stops a shoved crate and the hero behind it; the hero lands on, stands on and jumps from a crate; wood floats with about 0.6 of itself under and stone sinks; a hero's weight pushes a floating crate down and it rises again after; breaking a crate removes it; a saved game restores it; and two runs come out the same.
+
+Also played in the real game with the Water Mage: up the stairs, both crates shoved off the ledge, on into the pit, where they float.
+
 ### 16.6 Bosses
 
 `js/sim/boss.js` extends the enemy with phases and the larger attacks. Values come from `data/bosses.json`. `difficulty.bossHealth` and `difficulty.bossDamage` in the site configuration scale every boss's health and damage (including touching it) on top of the settings for all enemies; the example sets them to 0.5 and 0.75.
@@ -1066,6 +1139,8 @@ Three small levels, `levels/arena-dragon.json`, `arena-fenrir.json` and `arena-m
 **Tests** cover waking and locking, the way back being shut, no stagger, the phase thresholds, each attack type, the ground wave missing an airborne hero, defeat (arena, relic, score, completion), and the fight restarting after the hero dies.
 
 ## 17. Open items
+
+0. **Physics**: the "not yet" list in §7.1, first among them the hero in water and enemies meeting physical things.
 
 1. **Box review**: the drafted collision and hit boxes need checking in the viewer. **Low-passage tiles** need drawing (a 40 px gap). NPC, audio and level catalogs do not exist yet.
 2. **Cards**: the first card PNGs, and the rectangle of the common information area.

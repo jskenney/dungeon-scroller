@@ -11,7 +11,8 @@
     "Loot entries drop with 'chance' (default 1) and 'count' (a number or [min, max]).",
     "gives may hold a temporary boost: 'boost' for one fixed boost, or 'boostOneOf' for one picked by chance. A boost is { stat, factor, duration }. Stats: damage, attackSpeed, moveSpeed, mpRegen, toughness (divides damage taken).",
     "gold is the currency spent at merchants; coins and gems give it along with score.",
-    "behaviour 'minigame': the interact key starts the object's interaction; when it finishes the object stays in its held pose and the mini-game named by 'game' opens (cards, dice, mahjongg, board, computer, blocks). No mini-games are built yet."
+    "behaviour 'minigame': the interact key starts the object's interaction; when it finishes the object stays in its held pose and the mini-game named by 'game' opens (cards, dice, mahjongg, board, computer, blocks). No mini-games are built yet.",
+    "'physics': what the object is made of when a level hands it to the physics (see DESIGN.md, Physics): {\"material\": wood | stone | steel | rubber | foam | ice | cardboard | glass}. It decides weight, grip, bounce and whether it floats. An object is only moved by the physics where the level places it with \"physical\": true, in a level that has a \"physics\" entry; anywhere else it stands still as before."
   ],
   "entries": {
     "treasure_chest": {
@@ -99,6 +100,7 @@
       "behaviour": "breakable",
       "hp": 1,
       "solid": true,
+      "physics": { "material": "wood" },
       "loot": [
         { "object": "gold_coin", "chance": 0.2 },
         { "object": "healing_potion", "chance": 0.1 }
@@ -113,6 +115,7 @@
       "behaviour": "breakable",
       "hp": 1,
       "solid": true,
+      "physics": { "material": "wood" },
       "loot": [
         { "object": "gold_coin", "chance": 0.2 },
         { "object": "space_potion", "chance": 0.1 }

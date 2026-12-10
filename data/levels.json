@@ -21,6 +21,11 @@
       "description": "Slopes and hills, platforms, a pit, a key and locked gate, and enemies."
     },
     {
+      "id": "physics-room",
+      "file": "../levels/physics-room.json",
+      "description": "Real physics: crates to push off a ledge, stand on and float in a pool; a barrel; and a stone block that is slow to shove and sinks."
+    },
+    {
       "id": "arena-dragon",
       "file": "../levels/arena-dragon.json",
       "description": "A boss fight with the Undead Dragon: bite, tail sweep, gravefire breath and a dive."

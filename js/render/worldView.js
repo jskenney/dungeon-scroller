@@ -38,6 +38,9 @@ export class WorldView {
     this.rings = new Graphics();
     this.waves = [];
     this.effects.addChild(this.bars, this.breath, this.rings, this.prompt);
+    // Pools of water lie over whatever is in them, so that sunken things are seen through the water.
+    this.water = new Graphics();
+    stage.world.addChildAt(this.water, stage.world.getChildIndex(this.effects));
     this.heroView = stage.addActor(world.hero.entity);
     this.enemyViews = new Map();
     this.shots = new Map();
@@ -71,6 +74,8 @@ export class WorldView {
       view.sprite.visible = !object.hidden;
       view.sprite.alpha = object.wait > 0 ? 0.6 : 1;
       view.show(object.pose.slot, object.pose.frame, object.x, object.y, 1);
+      // Things the physics moves can be tipped over; everything else stands upright.
+      view.sprite.rotation = object.angle ?? 0;
     }
     for (const [object, view] of this.objectViews) {
       if (world.objects.includes(object)) continue;
@@ -94,6 +99,23 @@ export class WorldView {
     if (target) {
       this.prompt.text = this.interactKey;
       this.prompt.position.set(Math.round(target.x), Math.round(target.rect().t - 6 + Math.sin(this.time * 5) * 2));
+    }
+
+    // ---- water
+    const pools = world.physics?.pools ?? [];
+    if (pools.length || this.wasWet) {
+      const w = this.water.clear();
+      for (const p of pools) {
+        w.rect(p.l, p.t, p.r - p.l, p.b - p.t).fill({ color: 0x3f7fc0, alpha: 0.42 });
+        w.rect(p.l, p.t + (p.b - p.t) * 0.45, p.r - p.l, (p.b - p.t) * 0.55).fill({ color: 0x1f4f8a, alpha: 0.2 });
+        // A surface that laps gently: a dark line with a pale glint over it.
+        for (const [dy, color, alpha] of [[0, 0x1f4f8a, 0.9], [-2, 0xdff1fb, 0.8]]) {
+          w.moveTo(p.l, p.t + dy);
+          for (let x = p.l; x <= p.r; x += 8) w.lineTo(x, p.t + dy + Math.sin(x * 0.06 + this.time * 2.2) * 1.6);
+          w.stroke({ color, alpha, width: 2 });
+        }
+      }
+      this.wasWet = pools.length > 0;
     }
 
     // ---- enemies
@@ -196,6 +218,11 @@ export class WorldView {
         this.burst(art, e.x + (e.vx / speed) * lead, e.y + (e.vy / speed) * lead, e.vx, e.vy);
       } else if ((e.type === 'heal' || e.type === 'hex') && art && e.actor) {
         this.burst(art, 0, 0, 1, 0, e.actor);
+      } else if (e.type === 'splash') {
+        // Something dropped into water: a few pale drops thrown up.
+        const g = new Graphics(); g.sparks = true; g.color = 0x9bd0f0;
+        this.effects.addChild(g);
+        this.bursts.push({ view: g, x: e.x, y: e.y - 10, t: 0 });
       } else if (e.type === 'impact' && !e.sprite) {
         // No art: a few sparks in the shot's colour.
         const g = new Graphics(); g.sparks = true; g.color = tint(e.color);

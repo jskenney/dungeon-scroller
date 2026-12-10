@@ -587,6 +587,7 @@ function playCues(world) {
     switch (e.type) {
       case 'jump': cue = 'jump'; break;
       case 'land': cue = 'land'; break;
+      case 'splash': cue = 'land'; break;
       case 'ability': cue = ABILITY_CUE[e.kind]; break;
       case 'teleport': cue = 'teleport'; break;
       case 'damage': cue = e.team === 'hero' ? 'hurt' : 'hit'; break;

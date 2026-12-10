@@ -10,6 +10,7 @@ import { overlap } from './actor.js';
 import { makeRng } from '../level/random.js';
 import { TILE } from '../level/level.js';
 import { clipLength } from '../assets/animation.js';
+import { PhysicsBridge, materialOf } from './physicsBridge.js';
 
 export const NO_INTENTS = Object.freeze({
   dir: 0, vertical: 0, run: false, jumpHeld: false, jumpPressed: false, down: false,
@@ -57,6 +58,8 @@ export class World {
     this.prompt = null;            // the object or NPC the interact key would use right now
     this.complete = false;         // true once the goal has been reached
     this.deaths = 0;
+    /** Real physics for the things in the level, where the level asks for it (`"physics": {…}`); otherwise null. */
+    this.physics = level.doc.physics ? new PhysicsBridge(level, level.doc.physics === true ? {} : level.doc.physics) : null;
     // Each thing a level places remembers its position in the level's list, so a saved game can name it.
     for (const [slot, placed] of (level.doc.entities ?? []).entries()) {
       const x = (placed.col + 0.5) * TILE, y = (placed.row + 1) * TILE;
@@ -75,7 +78,8 @@ export class World {
       } else if (placed.type === 'gate') {
         const height = placed.height ?? 2;
         const rect = { l: placed.col * TILE + 32, t: placed.row * TILE, r: (placed.col + 1) * TILE - 32, b: (placed.row + height) * TILE, kind: 'solid' };
-        this.gates.push({ id: placed.id, rect, open: false, locked: Boolean(placed.locked), col: placed.col, row: placed.row, height });
+        this.gates.push({ id: placed.id, rect, open: false, locked: Boolean(placed.locked), col: placed.col, row: placed.row, height,
+          block: this.physics?.addBlock(rect) ?? null });
         level.dynamic.push(rect);
       }
     }
@@ -97,7 +101,7 @@ export class World {
       enemies: this.enemies.filter(e => !e.dead && !e.gone && e.slot != null).map(e => ({ slot: e.slot, x: round(e.body.x), y: round(e.body.y),
         hp: round(e.hp), facing: e.facing, ...(e.boss && { phase: e.phase }) })),
       objects: this.objects.filter(o => o.slot != null && !o.gone && o.state !== 'vanishing').map(o => ({ slot: o.slot,
-        used: o.state === 'used', locked: o.locked, cooldown: round(o.cooldown) })),
+        used: o.state === 'used', locked: o.locked, cooldown: round(o.cooldown), ...(o.thing && { at: this.physics.placeOf(o) }) })),
       loose: this.objects.filter(o => o.slot == null && !o.gone && o.state === 'idle').map(o => ({ id: o.typeId, x: round(o.x), y: round(o.y) })),
       gates: this.gates.map(gate => gate.open),
     };
@@ -127,13 +131,18 @@ export class World {
     const kept = new Map(snap.objects.map(o => [o.slot, o]));
     for (const object of this.objects) {
       const o = kept.get(object.slot);
-      if (!o) { if (object.solid) this.unblock(object.solid); continue; }
+      if (!o) { if (object.solid) this.unblock(object.solid); if (object.thing) this.physics.remove(object); continue; }
       object.locked = o.locked; object.cooldown = o.cooldown ?? 0;
+      if (o.at && object.thing) this.physics.place(object, o.at, object.material);
       if (o.used) { object.state = 'used'; object.t = 0; }
     }
     this.objects = this.objects.filter(object => kept.has(object.slot));
     for (const item of snap.loose ?? []) this.addObject(item.id, item.x, item.y);
-    this.gates.forEach((gate, i) => { if (snap.gates?.[i] && !gate.open) { gate.open = true; this.unblock(gate.rect); } });
+    this.gates.forEach((gate, i) => {
+      if (!snap.gates?.[i] || gate.open) return;
+      gate.open = true; this.unblock(gate.rect);
+      if (gate.block) { this.physics.removeBlock(gate.block); gate.block = null; }
+    });
     this.projectiles = []; this.events = [];
   }
 
@@ -178,7 +187,11 @@ export class World {
     if (!entity?.gameplay) return null;
     const object = new WorldObject(entity, x, y, placed);
     object.typeId = id;                      // the name it was made from, for saved games
-    if (object.g.solid) {
+    if (this.physics && placed.physical) {
+      // The physics moves it: it falls, can be pushed and stood on, and floats if it is light enough.
+      object.material = materialOf(object, placed);
+      this.physics.add(object, object.material);
+    } else if (object.g.solid) {
       object.solid = { ...object.rect(), kind: 'solid' };
       this.level.dynamic.push(object.solid);
     }
@@ -196,6 +209,7 @@ export class World {
     if (gate.open) return;
     gate.open = true;
     this.unblock(gate.rect);
+    if (gate.block) { this.physics.removeBlock(gate.block); gate.block = null; }
     this.events.push({ type: 'gateOpened', x: (gate.rect.l + gate.rect.r) / 2, y: gate.rect.t });
   }
 
@@ -392,6 +406,12 @@ export class World {
     }
     hero.update(intents, this, dt);
     this.events.push(...hero.events.splice(0));
+    if (this.physics) {
+      // A thing that is breaking up or has gone is no longer the physics' to move.
+      for (const object of this.objects) if (object.thing && (object.gone || object.state === 'vanishing')) this.physics.remove(object);
+      this.physics.step(hero, dt);
+      this.events.push(...this.physics.events);
+    }
 
     this.updateArena();
     for (const enemy of this.enemies) {

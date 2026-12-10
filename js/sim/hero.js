@@ -333,6 +333,11 @@ export class Hero extends Actor {
       b.vy = Math.min(this.maxFall, b.vy + this.gravity * dt);
     }
 
+    // Shoving something that the physics moves: no faster than it can be shoved (see physicsBridge.js).
+    const cap = world.physics?.pushLimit(this, Math.sign(b.vx)) ?? null;
+    this.pushing = cap !== null;
+    if (cap !== null) b.vx = Math.max(-cap, Math.min(cap, b.vx));
+
     const moved = moveBody(level, b, dt);
     if (moved.landed) {
       if (this.flying) { if (intents.vertical > 0) this.flying = false; }

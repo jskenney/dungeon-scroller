@@ -1494,3 +1494,190 @@ tests.push(
     assert(object && object.state === 'used' && object.pose.slot === 'interact' && object.pose.frame === 5, 'the object did not hold its last frame');
   }],
 );
+
+// ------------------------------------------------------------------ physics
+
+import { PhysicsBridge, terrainBodies, PX_PER_M } from '../sim/physicsBridge.js';
+
+/** A room with real physics: things are [id, col, row, extra]; a level only has physics if it asks for it. */
+function physicsRoom(map, things, physics = {}) {
+  const level = mapLevel(map);
+  level.doc.physics = physics;
+  level.doc.entities = things.map(([id, col, row, extra]) => ({ type: 'object', id, col, row, physical: true, ...extra }));
+  return new World(level, fighter(), QUIET, { ...OBJECTS, 'enemy/dummy': dummy() });
+}
+const FLAT_ROOM = ['S...........', '............', '............', '############'];
+const crateOf = (world, i = 0) => world.objects.filter(o => o.thing)[i];
+
+tests.push(
+  ['a level that does not ask for physics has none, and its crates stand still as before', () => {
+    const world = room([['object', 'crate', 5]]);
+    assert(world.physics === null, 'a plain level was given physics');
+    assert(world.objects[0].solid && !world.objects[0].thing, 'the crate is not the plain solid kind');
+  }],
+  ['the tiles become fixed bodies: a row of blocks is one body, a slope a wedge, and the sides are walled', () => {
+    const level = mapLevel(['....', '.>#.', '####']);
+    const bodies = terrainBodies(level);
+    const boxes = bodies.filter(b => b.shapes[0].type === 'box'), wedges = bodies.filter(b => b.shapes[0].type === 'polygon');
+    assert(wedges.length === 1 && wedges[0].shapes[0].points.length === 3, 'the slope is not one three-cornered body');
+    // The floor of four blocks is a single body four tiles long.
+    const floor = boxes.find(b => near(b.shapes[0].hw, 2 * TILE / PX_PER_M, 0.001));
+    assert(floor && near(floor.pose.y, -2.5 * TILE / PX_PER_M, 0.001), 'the floor is not one long body where it should be');
+    assert(boxes.length === 4, `expected the floor, one block and two side walls, got ${boxes.length} boxes`);
+    assert(bodies.every(b => b.kind === 'fixed'), 'a tile was not fixed');
+  }],
+  ['a crate left in mid-air falls and comes to rest on the floor', () => {
+    const world = physicsRoom(FLAT_ROOM, [['crate', 6, 0]]);
+    const crate = crateOf(world), startY = crate.y;
+    runWorld(world, {}, 20);
+    assert(crate.y > startY + 20, `the crate did not fall (y ${startY} → ${crate.y})`);
+    runWorld(world, {}, 160);
+    assert(near(crate.y, 3 * TILE, 1.5), `expected the crate to rest on the floor at y=288, got ${crate.y.toFixed(1)}`);
+    assert(Math.abs(crate.angle) < 0.05, `the crate did not come to rest upright (${crate.angle})`);
+  }],
+  ['a crate rests on stairs and on a one-way platform, not inside them', () => {
+    const world = physicsRoom(['S.....', '......', '..=...', '....//', '######'], [['crate', 2, 0]]);
+    runWorld(world, {}, 200);
+    assert(near(crateOf(world).y, 2 * TILE, 1.5), `expected the crate on the platform at y=192, got ${crateOf(world).y.toFixed(1)}`);
+  }],
+  ['walking into a crate shoves it along, more slowly than walking', () => {
+    const world = physicsRoom(FLAT_ROOM, [['crate', 3, 2]]);
+    runWorld(world, {}, 30);
+    const crate = crateOf(world), hero = world.hero, startX = crate.x;
+    runWorld(world, { dir: 1 }, 240);
+    assert(crate.x > startX + 150, `the crate was not pushed far (moved ${(crate.x - startX).toFixed(0)})`);
+    assert(crate.x - 14 >= hero.body.x + 10 - 6, `the hero is inside the crate (hero ${hero.body.x.toFixed(0)}, crate ${crate.x.toFixed(0)})`);
+    // Four seconds of walking would cover 640; shoving covers much less.
+    assert(hero.body.x < 0.5 * TILE + 640 * 0.85, `shoving did not slow the hero (x ${hero.body.x.toFixed(0)})`);
+    assert(hero.pushing, 'the hero does not know it is pushing');
+    // Let go: the crate stops, and so does the hero's pushing.
+    runWorld(world, {}, 60);
+    const rest = crate.x;
+    runWorld(world, {}, 30);
+    assert(near(crate.x, rest, 1) && !hero.pushing, 'the crate kept moving after the hero let go');
+  }],
+  ['a crate pushed off a ledge falls to the floor below', () => {
+    const world = physicsRoom(['S.......', '........', '####....', '####....', '########'], [['crate', 2, 1]]);
+    runWorld(world, {}, 30);
+    const crate = crateOf(world);
+    assert(near(crate.y, 2 * TILE, 1.5), 'the crate did not start on the ledge');
+    runWorld(world, { dir: 1 }, 260);
+    runWorld(world, {}, 120);
+    assert(crate.x > 4 * TILE, `the crate did not go over the edge (x ${crate.x.toFixed(0)})`);
+    assert(crate.y > 3.6 * TILE, `the crate did not fall to the lower floor (y ${crate.y.toFixed(0)})`);
+  }],
+  ['a stone block is slower to shove than a wooden crate', () => {
+    const moved = material => {
+      const world = physicsRoom(FLAT_ROOM, [['crate', 3, 2, { material }]]);
+      runWorld(world, {}, 30);
+      const start = crateOf(world).x;
+      runWorld(world, { dir: 1 }, 200);
+      return crateOf(world).x - start;
+    };
+    const wood = moved('wood'), stone = moved('stone');
+    assert(stone > 5, `the stone block could not be moved at all (${stone.toFixed(1)})`);
+    assert(stone < wood * 0.75, `stone (${stone.toFixed(0)}) was not much slower than wood (${wood.toFixed(0)})`);
+  }],
+  ['a crate against a wall stops the hero: neither goes through', () => {
+    const world = physicsRoom(['S.....#', '......#', '......#', '#######'], [['crate', 5, 2]]);
+    runWorld(world, { dir: 1 }, 600);
+    const crate = crateOf(world), hero = world.hero;
+    assert(crate.x + 14 <= 6 * TILE + 2, `the crate went into the wall (right edge ${(crate.x + 14).toFixed(1)})`);
+    assert(hero.body.x + 10 <= crate.x - 14 + 6, `the hero went through the crate (hero ${hero.body.x.toFixed(1)}, crate ${crate.x.toFixed(1)})`);
+    assert(Math.abs(crate.angle) < 0.2 && near(crate.y, 3 * TILE, 3), 'the crate was squeezed out of place');
+  }],
+  ['the hero can land on a crate and stand on it, and jump off again', () => {
+    const world = physicsRoom(FLAT_ROOM, [['crate', 2, 2]]);
+    runWorld(world, {}, 30);
+    const crate = crateOf(world), hero = world.hero, top = crate.rect().t;
+    hero.placeAt(crate.x, top - 60);
+    runWorld(world, {}, 60);
+    assert(hero.body.grounded && near(hero.body.y, top, 2), `expected to stand on the crate at y=${top.toFixed(0)}, got ${hero.body.y.toFixed(1)} (grounded ${hero.body.grounded})`);
+    assert(world.physics.standingOn === crate.thing, 'the physics does not know the hero is on the crate');
+    runWorld(world, {}, 60);
+    assert(hero.body.grounded && near(hero.body.y, crate.rect().t, 2), 'the hero did not stay on the crate');
+    assert(near(crate.y, 3 * TILE, 1.5) && Math.abs(crate.angle) < 0.05, 'the crate did not stay put under the hero');
+    runWorld(world, i => ({ jumpPressed: i === 0, jumpHeld: true }), 12);
+    assert(!hero.body.grounded && hero.body.y < top - 20, 'the hero could not jump from the crate');
+    assert(world.physics.standingOn === null, 'the physics still thinks the hero is on the crate');
+  }],
+  ['a wooden crate floats in a pool and a stone block sinks to the bottom', () => {
+    const pool = { pools: [{ col: 2, row: 3, cols: 6, rows: 2 }] };
+    const map = ['S.........', '..........', '..........', '##......##', '##......##', '##########'];
+    const world = physicsRoom(map, [['crate', 3, 1], ['crate', 6, 1, { material: 'stone' }]], pool);
+    let splashes = 0;
+    runWorld(world, {}, 600, w => { splashes += w.events.filter(e => e.type === 'splash').length; w.events.length = 0; });
+    const wood = crateOf(world, 0), stone = crateOf(world, 1), surface = 3 * TILE, bed = 5 * TILE;
+    assert(wood.rect().t < surface && wood.y > surface, `the wooden crate is not floating at the surface (top ${wood.rect().t.toFixed(0)}, foot ${wood.y.toFixed(0)}, surface ${surface})`);
+    // Wood is six tenths as dense as water: about that much of it is under.
+    const under = (wood.y - surface) / 30;
+    assert(under > 0.45 && under < 0.75, `expected about 0.6 of the crate under water, got ${under.toFixed(2)}`);
+    assert(near(stone.y, bed, 2), `the stone block is not on the bottom (y ${stone.y.toFixed(0)})`);
+    assert(splashes === 2, `expected two splashes, got ${splashes}`);
+  }],
+  ['standing on a floating crate pushes it down, and stepping off lets it rise', () => {
+    const pool = { pools: [{ col: 2, row: 3, cols: 6, rows: 2 }] };
+    const map = ['..........', '....S.....', '..........', '##......##', '##......##', '##########'];
+    const world = physicsRoom(map, [['crate', 4, 1]], pool);
+    const crate = crateOf(world), hero = world.hero;
+    hero.placeAt(9 * TILE, 3 * TILE);
+    runWorld(world, {}, 400);
+    // Measured at its middle, which is the same whichever way up it has turned.
+    const mid = () => crate.thing.last.y, alone = mid();
+    // Set the hero down on it.
+    hero.placeAt(crate.x, crate.rect().t - 4);
+    runWorld(world, {}, 30);
+    assert(world.physics.standingOn === crate.thing, `the hero did not land on the crate (hero y ${hero.body.y.toFixed(0)}, crate top ${crate.rect().t.toFixed(0)})`);
+    runWorld(world, {}, 240);
+    assert(mid() > alone + 3, `the hero's weight did not push the crate down (${mid().toFixed(1)} against ${alone.toFixed(1)} alone)`);
+    if (world.physics.standingOn === crate.thing) assert(near(hero.body.y, crate.rect().t, 3), 'the hero is not riding on the crate');
+    // Off it again: it comes back up.
+    hero.placeAt(9 * TILE, 3 * TILE);
+    runWorld(world, {}, 600);
+    assert(near(mid(), alone, 3), `the crate did not rise again (${mid().toFixed(1)} against ${alone.toFixed(1)})`);
+  }],
+  ['breaking a crate takes it out of the physics, drops its loot and leaves nothing to stand on', () => {
+    const world = physicsRoom(FLAT_ROOM, [['crate', 3, 2]]);
+    runWorld(world, {}, 30);
+    const crate = crateOf(world);
+    assert(world.level.dynamic.includes(crate.thing.top), 'the crate offered no top to stand on');
+    // Walk up to it and strike, as with any crate.
+    for (let i = 0; i < 300 && world.hero.body.x < crate.x - 36; i++) runWorld(world, { dir: 1 }, 1);
+    runWorld(world, i => ({ attack1: i === 0 }), 150);
+    assert(!world.objects.includes(crate), 'the crate was not broken');
+    assert(world.physics.things.size === 0 && world.level.dynamic.length === 0, 'the broken crate is still in the physics or still a platform');
+    assert(world.objects.some(o => o.typeId === 'coin'), 'no loot dropped');
+  }],
+  ['a saved game puts things back where they had been pushed to', () => {
+    const world = physicsRoom(FLAT_ROOM, [['crate', 3, 2]]);
+    runWorld(world, { dir: 1 }, 200);
+    runWorld(world, {}, 60);
+    const snap = JSON.parse(JSON.stringify(world.snapshot())), where = crateOf(world).x;
+    const again = physicsRoom(FLAT_ROOM, [['crate', 3, 2]]);
+    again.restore(snap);
+    runWorld(again, {}, 30);
+    assert(near(crateOf(again).x, where, 1.5), `expected the crate back at x=${where.toFixed(0)}, got ${crateOf(again).x.toFixed(0)}`);
+    assert(near(crateOf(again).y, 3 * TILE, 1.5), 'the restored crate is not resting on the floor');
+  }],
+  ['a gate holds a crate back until it is opened', () => {
+    const level = mapLevel(['S........', '.........', '.........', '#########']);
+    level.doc.physics = {};
+    level.doc.entities = [{ type: 'object', id: 'crate', col: 2, row: 2, physical: true }, { type: 'gate', id: 'g', col: 5, row: 1, height: 2 }];
+    const world = new World(level, fighter(), QUIET, { ...OBJECTS });
+    runWorld(world, { dir: 1 }, 500);
+    const crate = crateOf(world), gate = world.gates[0];
+    assert(crate.x + 14 <= gate.rect.l + 2, `the crate went through the shut gate (${(crate.x + 14).toFixed(0)} past ${gate.rect.l})`);
+    world.openGate(gate);
+    runWorld(world, { dir: 1 }, 400);
+    assert(crate.x > gate.rect.r, `the crate did not go through the open gate (x ${crate.x.toFixed(0)})`);
+  }],
+  ['a level with physics plays out the same way every time', () => {
+    const play = () => {
+      const world = physicsRoom(['S.......', '........', '####....', '####....', '########'], [['crate', 2, 1], ['crate', 3, 1]]);
+      runWorld(world, i => ({ dir: i < 200 ? 1 : 0, jumpPressed: i === 120 }), 400);
+      return world.objects.filter(o => o.thing).map(o => `${o.x.toFixed(3)},${o.y.toFixed(3)},${o.angle.toFixed(4)}`).join(' ') + ` ${world.hero.body.x.toFixed(3)}`;
+    };
+    const a = play(), b = play();
+    assert(a === b, `two runs differed:\n${a}\n${b}`);
+  }],
+);

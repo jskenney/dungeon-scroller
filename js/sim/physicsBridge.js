@@ -1,0 +1,342 @@
+// Real physics for the things in a level: crates that fall, tumble, stack and
+// float. The hero and the enemies keep their own movement rules (js/sim/physics.js),
+// which is what makes them feel right to steer; this joins the two.
+//
+// The engine is the one from Physics Workshop, vendored as one file. It works in
+// metres with y pointing up; the game works in art pixels with y pointing down.
+// Everything that crosses between them goes through the four functions below.
+//
+// How the two meet:
+//   - The level's tiles are fixed bodies in the engine, so objects rest on the
+//     same floors, stairs and slopes the hero walks on.
+//   - The hero is mirrored in the engine as a body that is steered to wherever the
+//     game's own rules put it. It pushes objects; nothing pushes it.
+//   - Each object's top is offered back to the game as a one-way platform, so the
+//     hero can land and stand on it, and is carried when it moves.
+//   - A hero standing on something presses down on it with the hero's weight.
+//
+// Pure simulation: no drawing, no DOM.
+
+import { allMaterials, createPlanckWorld, emptyScene } from '../../vendor/physics-workshop.mjs';
+import { TILE } from '../level/level.js';
+
+/** Art pixels in a metre. A tile is two metres; a hero is a little over one. */
+export const PX_PER_M = 48;
+const mx = x => x / PX_PER_M;
+const my = y => -y / PX_PER_M;
+const px = x => x * PX_PER_M;
+const py = y => -y * PX_PER_M;
+
+const HERO = '@hero';
+/** The hero's mirror stops this far above the feet (px), so that it never rests on what the hero stands on: the hero's weight is a force instead. */
+const FOOT_GAP = 6;
+/** How dense a hero is, on the engine's scale where water is 1. */
+const HERO_DENSITY = 1;
+/** The fastest a hero can shove a light thing along (px/s), and the weight (kg) at which pushing starts to be slower than that. */
+const PUSH_SPEED = 110;
+const EASY_PUSH = 0.6;
+/** A thing tilted more than this (radians) from square has no flat top to stand on. */
+const FLAT = 0.3;
+/** How far a hero's feet may be below a thing's top and still count as standing on it, not beside it (px). */
+const ON_TOP = 8;
+
+export class PhysicsBridge {
+  /**
+   * @param {import('../level/level.js').Level} level
+   * @param {{pools?: {col: number, row: number, cols: number, rows: number}[]}} [settings]  the level's `physics` entry
+   */
+  constructor(level, settings = {}) {
+    this.level = level;
+    const doc = emptyScene();
+    doc.world.bounds = { minX: mx(-TILE), minY: my(level.height + TILE * 4), maxX: mx(level.width + TILE), maxY: my(-TILE * 4) };
+    doc.bodies = [...terrainBodies(level)];
+    /** Still water: {l, t, r, b} in pixels, for drawing and for knowing what is afloat. */
+    this.pools = (settings.pools ?? []).map((p, i) => {
+      const rect = { l: p.col * TILE, t: p.row * TILE + (p.inset ?? 0), r: (p.col + p.cols) * TILE, b: (p.row + p.rows) * TILE };
+      doc.bodies.push({ id: `@pool${i}`, kind: 'fixed', material: 'ice', shapes: [box(rect)], pose: centre(rect), props: { role: 'water' } });
+      return rect;
+    });
+    this.engine = createPlanckWorld(doc);
+    /** Objects the engine moves, by engine id. */
+    this.things = new Map();
+    this.nextId = 1;
+    this.heroSize = null;
+    /** The thing the hero is standing on, if any. */
+    this.standingOn = null;
+    /** What happened this step, for sounds and effects: {type: 'splash', x, y}. */
+    this.events = [];
+  }
+
+  /** Hand an object over to the engine. Its box in data/objects.json is its shape. */
+  add(object, material = 'wood') {
+    const r = object.rect();
+    const id = `@thing${this.nextId++}`;
+    this.engine.add({ id, kind: 'dynamic', material, shapes: [box(r)], pose: centre(r) });
+    // The object's pivot is the middle of its foot; remember where that is from the middle of the box.
+    const thing = { id, object, hw: (r.r - r.l) / 2, hh: (r.b - r.t) / 2, pivot: { x: object.x - (r.l + r.r) / 2, y: object.y - (r.t + r.b) / 2 },
+      top: null, dx: 0, dy: 0, last: { x: (r.l + r.r) / 2, y: (r.t + r.b) / 2 }, pushed: 0, stuck: 0, mass: 0 };
+    object.thing = thing;
+    object.angle = 0;
+    this.things.set(id, thing);
+    this.readBack(thing);
+    return thing;
+  }
+
+  remove(object) {
+    const thing = object.thing;
+    if (!thing) return;
+    this.engine.remove(thing.id);
+    this.things.delete(thing.id);
+    if (thing.top) this.unblock(thing.top);
+    if (this.standingOn === thing) this.standingOn = null;
+    object.thing = null;
+  }
+
+  /** A fixed block that can be taken away again, such as a gate. Returns a handle for removeBlock. */
+  addBlock(rect) {
+    const id = `@block${this.nextId++}`;
+    this.engine.add({ id, kind: 'fixed', material: 'stone', shapes: [box(rect)], pose: centre(rect) });
+    return id;
+  }
+
+  removeBlock(id) { this.engine.remove(id); }
+
+  unblock(rect) {
+    const i = this.level.dynamic.indexOf(rect);
+    if (i >= 0) this.level.dynamic.splice(i, 1);
+  }
+
+  /**
+   * Before the hero moves: is it shoving something? A hero walking into the side of a thing may
+   * only go as fast as that thing can be pushed, and not at all if the thing is wedged.
+   * @returns {number | null} the fastest the hero may go that way this step (px/s), or null for no limit
+   */
+  pushLimit(hero, dir) {
+    if (!dir) return null;
+    const b = hero.body;
+    let limit = null;
+    for (const thing of this.things.values()) {
+      const s = this.engine.get(thing.id);
+      if (!s) continue;
+      const r = this.bounds(thing, s);
+      // Beside it, not on top of it or under it.
+      if (b.y <= r.t + ON_TOP || b.y - b.h >= r.b) continue;
+      const face = dir > 0 ? r.l : r.r;
+      const lead = b.x + dir * b.w / 2;
+      const gap = (face - lead) * dir;            // how far the hero's leading edge is from the near face
+      if (gap > 4 || gap < -(thing.hw * 2 + b.w)) continue;
+      // Heavier things are slower to shove. A thing with a wall, a shut gate or another blocked thing in front of
+      // it cannot be shoved at all, and nor (for a moment) can one that was shoved and would not move.
+      const speed = thing.stuck > 0 || this.blockedAhead(thing, dir) ? 0 : PUSH_SPEED * Math.min(1, EASY_PUSH / Math.max(thing.mass, 0.05));
+      limit = limit === null ? speed : Math.min(limit, speed);
+      thing.pushed = dir;
+    }
+    return limit;
+  }
+
+  /** Is there something solid right in front of a thing, the way it is being shoved? Looks along a row of things touching each other. */
+  blockedAhead(thing, dir, depth = 0) {
+    const s = this.engine.get(thing.id);
+    if (!s) return false;
+    const r = this.bounds(thing, s);
+    const l = dir > 0 ? r.r : r.l - 3, rr = dir > 0 ? r.r + 3 : r.l;
+    const t = r.t + 3, b = r.b - 3;
+    if (this.level.rectsIn(l, t, rr, b).some(q => q.kind === 'solid')) return true;
+    if (depth >= 6) return true;
+    for (const other of this.things.values()) {
+      if (other === thing) continue;
+      const so = this.engine.get(other.id);
+      if (!so) continue;
+      const o = this.bounds(other, so);
+      if (o.l < rr && o.r > l && o.t < b && o.b > t && this.blockedAhead(other, dir, depth + 1)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * After the hero has moved by the game's rules: mirror it, let the engine take a step, and
+   * bring every object's new place back. Carries the hero along with whatever it stands on.
+   */
+  step(hero, dt) {
+    this.events.length = 0;
+    const b = hero.body;
+    // ---- the hero's mirror: a box from just above the feet to the top of the head
+    const size = `${b.w}x${b.h}`;
+    const h = Math.max(8, b.h - FOOT_GAP);
+    const at = { x: mx(b.x), y: my(b.y - FOOT_GAP - h / 2) };
+    if (hero.dead) {
+      if (this.heroSize) { this.engine.remove(HERO); this.heroSize = null; }
+    } else if (this.heroSize !== size) {
+      if (this.heroSize) this.engine.remove(HERO);
+      this.engine.add({ id: HERO, kind: 'fixed', material: 'stone', shapes: [{ type: 'box', hw: mx(b.w / 2), hh: mx(h / 2) }], pose: { x: at.x, y: at.y, angle: 0 } });
+      this.heroSize = size;
+      this.engine.steer(HERO, at.x, at.y, dt);
+    } else this.engine.steer(HERO, at.x, at.y, dt);
+
+    // ---- the hero's weight on what it stands on
+    const stood = this.standingOn;
+    if (stood && this.things.has(stood.id) && !hero.dead) {
+      const weight = HERO_DENSITY * mx(b.w) * mx(b.h) * 9.8;
+      this.engine.push(stood.id, 0, -weight, { x: mx(b.x), y: my(b.y) });
+    }
+
+    this.engine.step(dt);
+
+    // ---- bring the objects back
+    for (const thing of this.things.values()) {
+      const before = thing.last;
+      const wasUnder = this.under(thing);
+      this.readBack(thing);
+      if (!wasUnder && this.under(thing) && Math.hypot(thing.dx, thing.dy) / dt > 70) this.events.push({ type: 'splash', x: thing.last.x, y: thing.last.y });
+      // Shoved but hardly moved: it is wedged. Leave it alone for a third of a second, then try again.
+      if (thing.stuck > 0) thing.stuck -= dt;
+      else if (thing.pushed && (thing.last.x - before.x) * thing.pushed < 0.2 * PUSH_SPEED * dt * Math.min(1, EASY_PUSH / Math.max(thing.mass, 0.05))) {
+        thing.blocked = (thing.blocked ?? 0) + dt;
+        if (thing.blocked > 0.25) { thing.stuck = 0.35; thing.blocked = 0; }
+      } else thing.blocked = 0;
+      thing.pushed = 0;
+      // Fallen out of the bottom of the level: gone.
+      if (thing.last.y > this.level.height + TILE * 3) thing.object.gone = true;
+    }
+
+    // ---- carry the hero on whatever it stands on
+    this.standingOn = null;
+    if (!hero.dead && b.grounded) {
+      for (const thing of this.things.values()) {
+        const top = thing.top;
+        if (!top || b.x < top.l - 1 || b.x > top.r + 1) continue;
+        // It was standing on this top before the top moved.
+        if (Math.abs(b.y - (top.t - thing.dy)) > 3) continue;
+        b.x += thing.dx;
+        b.y = top.t;
+        this.standingOn = thing;
+        break;
+      }
+    }
+  }
+
+  /** Is the middle of a thing under the surface of a pool? */
+  under(thing) {
+    const { x, y } = thing.last;
+    return this.pools.some(p => x > p.l && x < p.r && y > p.t && y < p.b);
+  }
+
+  /** The upright rectangle round a thing as the engine has it now. */
+  bounds(thing, s) {
+    const c = Math.abs(Math.cos(s.angle)), n = Math.abs(Math.sin(s.angle));
+    const ex = thing.hw * c + thing.hh * n, ey = thing.hw * n + thing.hh * c;
+    const x = px(s.x), y = py(s.y);
+    return { l: x - ex, t: y - ey, r: x + ex, b: y + ey };
+  }
+
+  /** Copy a thing's place from the engine to its object, and offer its top to the game as a platform. */
+  readBack(thing) {
+    const s = this.engine.get(thing.id);
+    if (!s) return;
+    const x = px(s.x), y = py(s.y);
+    const angle = -s.angle;                         // the engine turns anticlockwise with y up; the screen is the other way up
+    thing.dx = x - thing.last.x; thing.dy = y - thing.last.y;
+    thing.last = { x, y };
+    thing.mass = s.mass;
+    const object = thing.object;
+    const c = Math.cos(angle), n = Math.sin(angle);
+    object.x = x + thing.pivot.x * c - thing.pivot.y * n;
+    object.y = y + thing.pivot.x * n + thing.pivot.y * c;
+    object.angle = angle;
+    object.moving = Math.hypot(s.vx, s.vy) > 0.2;
+    // A flat top to stand on, when it is lying square (on any of its four sides).
+    const quarter = Math.round(angle / (Math.PI / 2));
+    const tilt = Math.abs(angle - quarter * Math.PI / 2);
+    const r = this.bounds(thing, s);
+    if (tilt < FLAT) {
+      const top = { l: r.l, t: r.t, r: r.r, b: r.t + 12, kind: 'platform' };
+      if (thing.top) Object.assign(thing.top, top);
+      else { thing.top = top; this.level.dynamic.push(top); }
+    } else if (thing.top) { this.unblock(thing.top); thing.top = null; }
+  }
+
+  /** Where a thing is, for saving. */
+  placeOf(object) {
+    const s = object.thing && this.engine.get(object.thing.id);
+    return s ? { x: Math.round(px(s.x) * 100) / 100, y: Math.round(py(s.y) * 100) / 100, angle: Math.round(-s.angle * 1000) / 1000 } : null;
+  }
+
+  /** Put a thing back where a saved game had it, at rest. */
+  place(object, at, material = 'wood') {
+    const thing = object.thing;
+    if (!thing) return;
+    this.engine.remove(thing.id);
+    this.engine.add({ id: thing.id, kind: 'dynamic', material, shapes: [{ type: 'box', hw: mx(thing.hw), hh: mx(thing.hh) }], pose: { x: mx(at.x), y: my(at.y), angle: -(at.angle ?? 0) } });
+    thing.last = { x: at.x, y: at.y };
+    this.readBack(thing);
+    thing.dx = thing.dy = 0;
+  }
+}
+
+/** A rectangle in pixels as an engine box shape, and where its middle is. */
+function box(r) { return { type: 'box', hw: mx((r.r - r.l) / 2), hh: mx((r.b - r.t) / 2) }; }
+function centre(r) { return { x: mx((r.l + r.r) / 2), y: my((r.t + r.b) / 2), angle: 0 }; }
+
+/**
+ * The level's tiles as fixed bodies. Whole solid tiles next to each other in a row become one
+ * long body, which keeps the count down and leaves no seams for things to catch on.
+ */
+export function terrainBodies(level) {
+  const bodies = [];
+  let n = 0;
+  const add = (shape, pose, material = 'stone') => bodies.push({ id: `@tile${n++}`, kind: 'fixed', material, locked: true, shapes: [shape], pose });
+  for (let row = 0; row < level.rows; row++) {
+    let run = null;
+    const flush = () => {
+      if (run === null) return;
+      const r = { l: run.from * TILE, t: row * TILE, r: (run.to + 1) * TILE, b: (row + 1) * TILE };
+      add(box(r), centre(r));
+      run = null;
+    };
+    for (let col = 0; col < level.cols; col++) {
+      const cell = level.cells[row * level.cols + col];
+      const whole = cell?.kind === 'solid' && cell.rects.length === 1 && cell.rects[0][0] === 0 && cell.rects[0][1] === 0 && cell.rects[0][2] === TILE && cell.rects[0][3] === TILE;
+      if (whole) { run = run ? { from: run.from, to: col } : { from: col, to: col }; continue; }
+      flush();
+      if (!cell) continue;
+      const ox = col * TILE, oy = row * TILE;
+      if (cell.kind === 'slope') {
+        // A right-angled wedge: low on the left and high on the right, or the other way about.
+        const pts = cell.dir > 0 ? [[ox, oy + TILE], [ox + TILE, oy + TILE], [ox + TILE, oy]] : [[ox, oy], [ox, oy + TILE], [ox + TILE, oy + TILE]];
+        const cx = ox + TILE / 2, cy = oy + TILE / 2;
+        // The engine wants corners anticlockwise with y up.
+        const points = pts.map(([x, y]) => [mx(x - cx), -(y - cy) / PX_PER_M]);
+        if (area(points) < 0) points.reverse();
+        add({ type: 'polygon', points }, { x: mx(cx), y: my(cy), angle: 0 });
+      } else {
+        // Part-tiles, stair steps and platforms: one body for each rectangle. A platform holds things up like any floor.
+        for (const q of cell.rects) {
+          const r = { l: ox + q[0], t: oy + q[1], r: ox + q[2], b: oy + q[3] };
+          add(box(r), centre(r), cell.kind === 'platform' ? 'wood' : 'stone');
+        }
+      }
+    }
+    flush();
+  }
+  // The sides of the level are walls, as they are for the hero.
+  for (const x of [-TILE / 2, level.width + TILE / 2]) {
+    const r = { l: x - TILE / 2, t: -TILE * 4, r: x + TILE / 2, b: level.height + TILE };
+    add(box(r), centre(r));
+  }
+  return bodies;
+}
+
+function area(points) {
+  let a = 0;
+  for (let i = 0; i < points.length; i++) {
+    const [x0, y0] = points[i], [x1, y1] = points[(i + 1) % points.length];
+    a += x0 * y1 - x1 * y0;
+  }
+  return a / 2;
+}
+
+/** The material a kind of object is made of, for its weight, grip and bounce. */
+export function materialOf(object, placed = {}) {
+  const wanted = placed.material ?? object.g.physics?.material ?? 'wood';
+  return allMaterials().some(m => m.id === wanted) ? wanted : 'wood';
+}
