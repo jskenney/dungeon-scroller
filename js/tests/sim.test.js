@@ -906,6 +906,90 @@ import { Solitaire } from '../minigames/solitaire.js';
 import { Farkle, scoreSet, bestOf } from '../minigames/farkle.js';
 import { Snake } from '../minigames/snake.js';
 import { Tower } from '../minigames/tower.js';
+import { Chess, chooseMove } from '../minigames/chess.js';
+import { Mahjong, tileSet, turtleLayout } from '../minigames/mahjong.js';
+
+const sq = name => 'abcdefgh'.indexOf(name[0]) + (8 - Number(name[1])) * 8;
+const playAll = (game, moves) => moves.split(' ').forEach(m => { if (!game.play({ from: sq(m.slice(0, 2)), to: sq(m.slice(2, 4)), promotion: m[4] })) throw new Error(`${m} was refused`); });
+
+tests.push(
+  ['chess counts the right number of moves in positions whose counts are known', () => {
+    const known = [['rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', [20, 400, 8902]],
+      ['r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1', [48, 2039]],        // castling, pins, en passant
+      ['8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1', [14, 191, 2812]],                                // en passant that would uncover a check
+      ['r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1', [6, 264]],               // promotions
+      ['rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8', [44, 1486]]];
+    for (const [fen, counts] of known) {
+      const game = new Chess(fen);
+      counts.forEach((want, i) => { const got = game.perft(i + 1); assert(got === want, `${fen}: ${got} ways at depth ${i + 1}, expected ${want}`); });
+      assert(game.fen() === fen, 'counting moves left the position changed');
+    }
+  }],
+  ['chess knows checkmate, stalemate, the draws, castling, en passant and promotion', () => {
+    const mate = new Chess();
+    playAll(mate, 'f2f3 e7e5 g2g4 d8h4');
+    const lost = mate.status();
+    assert(lost.over && lost.result === 'checkmate' && lost.winner === 'b' && lost.check, 'the quickest checkmate was not recognised');
+    assert(new Chess('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1').status().result === 'stalemate', 'stalemate was not recognised');
+    assert(new Chess('8/8/4k3/8/8/3K4/8/8 w - - 0 1').status().result === 'material', 'two bare kings should be a draw');
+    assert(new Chess('8/8/4k3/8/8/3KB3/8/8 w - - 0 1').status().result === 'material' && !new Chess('8/8/4k3/8/8/3KR3/8/8 w - - 0 1').status().over, 'king and bishop is a draw; king and rook is not');
+    assert(new Chess('8/8/4k3/8/8/3KR3/8/8 w - - 100 80').status().result === 'fifty', 'the fifty-move rule was not applied');
+    const again = new Chess();
+    playAll(again, 'g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1 f6g8');
+    assert(again.status().result === 'repetition', 'the same position three times should be a draw');
+    const castle = new Chess('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1');
+    playAll(castle, 'e1g1 e8c8');
+    assert(castle.board[sq('f1')] === 'R' && castle.board[sq('g1')] === 'K' && castle.board[sq('d8')] === 'r' && castle.board[sq('c8')] === 'k' && castle.castling === '', 'castling did not move king and rook');
+    assert(!new Chess('r3k2r/8/8/8/8/8/4r3/R3K2R w KQ - 0 1').moves().some(m => m.castle), 'castling out of check was allowed');
+    const passing = new Chess('4k3/3p4/8/4P3/8/8/8/4K3 b - - 0 1');
+    playAll(passing, 'd7d5 e5d6');
+    assert(passing.board[sq('d6')] === 'P' && passing.board[sq('d5')] === null, 'the pawn taken in passing was left on the board');
+    const crown = new Chess('8/4P1k1/8/8/8/8/8/4K3 w - - 0 1');
+    playAll(crown, 'e7e8n');
+    assert(crown.board[sq('e8')] === 'N', 'the pawn did not become the piece asked for');
+    assert(crown.takeBack() && crown.board[sq('e7')] === 'P' && crown.board[sq('e8')] === null && crown.turn === 'w', 'taking a move back did not restore the position');
+    assert(!new Chess().play({ from: sq('e2'), to: sq('e5') }), 'an illegal move was played');
+  }],
+  ['the chess opponent takes a mate in one, and never makes an illegal move', () => {
+    const mate = new Chess('6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1');
+    const move = chooseMove(mate, { level: 2, budget: 2000 });
+    mate.play(move);
+    assert(mate.status().result === 'checkmate', 'the opponent missed a mate in one');
+    const game = new Chess(), rng = makeRng('chess');
+    for (let i = 0; i < 30 && !game.status().over; i++) {
+      const chosen = chooseMove(game, { level: 1, random: rng.next });
+      assert(chosen && game.play(chosen), `move ${i + 1} was not legal`);
+    }
+  }],
+  ['mahjong lays out 144 tiles in matching pairs, in a deal that can be cleared', () => {
+    const layout = turtleLayout();
+    assert(layout.length === 144 && new Set(layout.map(p => p.join())).size === 144 && tileSet().length === 144, 'the layout or the tile set is not 144');
+    const game = new Mahjong({ random: makeRng('tiles').next });
+    const groups = {};
+    for (const tile of game.tiles) groups[tile.group] = (groups[tile.group] ?? 0) + 1;
+    assert(Object.keys(groups).length === 36 && Object.values(groups).every(n => n === 4), 'the faces are not four each of 34 kinds, with four flowers and four seasons');
+    assert(game.isFree(game.tiles[143]) && !game.isFree(game.tiles.find(t => t.z === 3)), 'the cap should be free and the tiles under it not');
+    // The order the deal was built in clears it.
+    for (const [a, b] of game.solution) assert(game.take(game.tiles[a], game.tiles[b]), 'a pair in the deal\'s own solution could not be taken');
+    assert(game.won && game.pairs === 72, 'following the solution did not clear the table');
+  }],
+  ['mahjong takes only free matching pairs, and can undo and reshuffle', () => {
+    const game = new Mahjong({ random: makeRng('pairs').next });
+    const [[a, b]] = game.moves();
+    const blocked = game.tiles.find(t => !game.isFree(t)), other = game.tiles.find(t => game.isFree(t) && t.group !== a.group);
+    assert(!game.take(a, a) && !game.take(a, other) && !game.take(blocked, blocked), 'a tile was taken with itself, with a different face, or while blocked');
+    assert(game.take(a, b) && game.remaining.length === 142 && game.undo() && game.remaining.length === 144 && !game.undo(), 'taking a pair and putting it back went wrong');
+    game.take(a, b);
+    const before = game.remaining.map(t => t.group).sort().join();
+    assert(game.reshuffle() && game.remaining.map(t => t.group).sort().join() === before && game.history.length === 0, 'a reshuffle changed which tiles are left');
+    const left = game.remaining;                     // the solution names tiles by their place among these
+    for (const [x, y] of game.solution) assert(game.take(left[x], left[y]), 'the reshuffled tiles could not be cleared');
+    assert(game.won, 'the reshuffled table was not cleared');
+    // Two tiles, one on top of the other, can never both be free.
+    const tower = new Mahjong({ random: makeRng('stack').next, layout: [[0, 0, 0], [0, 0, 1], [8, 0, 0], [10, 0, 0]] });
+    for (const t of tower.tiles) t.gone = t.x > 0;
+    assert(tower.stuck && !tower.reshuffle(), 'a position that cannot be cleared was shuffled as if it could');
+  }]);
 
 /** Numbers handed out in order, in place of chance: each is the die face wanted, 1 to 6. */
 const loaded = faces => { let i = 0; return () => (faces[i++ % faces.length] - 0.5) / 6; };

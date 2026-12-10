@@ -1010,7 +1010,28 @@ Three more mini-games, built the same way as solitaire: rules in a module with n
 
 **Rewards shrink.** Each win of the same game by the same hero is worth less than the one before: the amounts in the object's `reward` are multiplied by `rewardDecay` (0.5) once for every earlier win, and never fall below `rewardFloor` (1). So solitaire gives +10 maximum HP, then 5, 3, 1, 1, … The decay and floor can be set per object, or for all games with `rules.minigameRewardDecay` and `rules.minigameRewardFloor`; a decay of 1 gives the same reward every time. Wins are counted per hero and kept with their gold and upgrades, and in saved games. The prompt before a game says what the next win is worth.
 
-The hero stays put for the moment an object's opening animation takes, so a game never opens after they have walked away. The Mahjongg set and the board game are still to be built.
+The hero stays put for the moment an object's opening animation takes, so a game never opens after they have walked away.
+
+### 16.12 Chess and Mahjongg
+
+Both are complete games played with **stand-in art drawn in code**, until piece and tile art is supplied.
+
+| Object | Game | Rules | Screen | Page | Win | Default reward |
+|---|---|---|---|---|---|---|
+| Board game | Chess, as White against the game | `chess.js` | `chessView.js` | `chess.html` | checkmate | +10 maximum HP and MP |
+| Mahjongg set | Mahjong solitaire on the turtle layout | `mahjong.js` | `mahjongView.js` | `mahjongg.html` | clear the table | 60 gold |
+
+**Chess.** The full rules: castling (not out of, through or into check), en passant, promotion to any piece, check, checkmate, stalemate, and draws by the fifty-move rule, threefold repetition and insufficient material. Move generation is tested against published move counts for five positions that between them exercise every special rule. Positions load from and save to FEN.
+- *The opponent* searches ahead with alpha-beta pruning, carries on through captures so it does not stop in the middle of an exchange, and scores positions by material and where the pieces stand. Three strengths: Easy looks one move ahead with some chance mixed in; Medium three; Hard four. It thinks for at most half a second, on the page's own thread. The object's `level` sets the starting strength and the player can change it; the choice is remembered.
+- *Playing.* Click a piece to see where it can go, then a square. A pawn reaching the last rank asks what it becomes. Undo takes back the player's move and the reply. The last move, the king in check and captured pieces are shown. Arrow keys move between squares and Enter chooses.
+- *Art to come.* Pieces are the chess symbols every font has. Everything that draws a piece goes through `pieceFace()` in `chessView.js`. Art should be an atlas with twelve sprites named `white_king`, `white_queen`, `white_rook`, `white_bishop`, `white_knight`, `white_pawn` and the same for `black_`; a light and a dark square (or a whole board) are optional.
+
+**Mahjongg.** 144 tiles in the classic turtle: 87 on the bottom layer, then 36, 16, 4 and one cap. A tile is free when nothing lies on it and its left or right side is open; matching free pairs are taken until none are left. Any flower matches any flower, and any season any season.
+- *Deals can always be cleared.* Faces are handed out by playing backwards: two free places are taken from a full layout and given a matching pair, until none are left. The order they were laid in is one solution, and the tests replay it.
+- *Getting stuck.* Careless play can still leave no pair to take. Shuffle mixes the faces of the tiles that are left into a position that can be cleared, and clears the undo history. If what is left cannot be cleared however it is arranged (one tile sitting on the only other, say), the game says so. Hint shows a pair; Undo puts the last pair back.
+- *Art to come.* Faces are a number or letter with the suit named beneath. Everything that draws a face goes through `tileFace()` in `mahjongView.js`. Art should be an atlas with one sprite per face, named as the rules name them: `dot_1`–`dot_9`, `bam_1`–`bam_9`, `chr_1`–`chr_9`, `wind_east`, `wind_south`, `wind_west`, `wind_north`, `dragon_red`, `dragon_green`, `dragon_white`, `flower_1`–`flower_4`, `season_1`–`season_4`: 42 faces. Either whole tiles, or the face artwork alone with one blank tile to draw it on. Tiles are drawn three wide to four tall.
+
+With these, all six mini-game objects open a game.
 
 ### 16.6 Bosses
 

@@ -257,3 +257,54 @@ table.results td { text-align: right; font-variant-numeric: tabular-nums; }
   border: 1px solid #ffffff1c; border-radius: 8px; cursor: pointer; touch-action: none; }
 
 @media (prefers-reduced-motion: reduce) { .fk-die.rolling { animation: none; } .fk-die { transition: none; } }
+
+/* Chess (the pieces are font symbols until art is supplied) */
+.ch-board { display: grid; grid-template-columns: repeat(8, 1fr); width: min(100%, 600px, 100vh - 250px); min-width: 240px; aspect-ratio: 1; container-type: size;
+  border: 3px solid #3a2f25; border-radius: 4px; }
+.ch-square { position: relative; padding: 0; border: 0; border-radius: 0; display: grid; place-items: center; cursor: pointer; }
+.ch-square.light { background: #cdb891; }
+.ch-square.dark { background: #7c6248; }
+.ch-square:hover:not(:disabled) { border: 0; filter: brightness(1.08); }
+.ch-square.last { box-shadow: inset 0 0 0 100vmax #e3b95c55; }
+.ch-square.selected { box-shadow: inset 0 0 0 100vmax #5fc9a877; }
+.ch-square.check { box-shadow: inset 0 0 0 100vmax #d0453f99; }
+.ch-square.target::after { content: ""; position: absolute; width: 28%; aspect-ratio: 1; border-radius: 50%; background: #0b151288; }
+.ch-square.target.capture::after { width: 86%; background: none; border: 0.9cqw solid #0b151288; }
+.ch-square:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; z-index: 1; }
+.ch-piece { font-size: 9.4cqw; line-height: 1; font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "Noto Sans Symbols", "DejaVu Sans", "Apple Symbols", sans-serif; pointer-events: none; }
+.ch-piece.white { color: #fbf6ea; text-shadow: 0 0 1px #000, 0 0 1px #000, 0 1px 2px #000c; -webkit-text-stroke: 0.25cqw #22190f; }
+.ch-piece.black { color: #17120c; text-shadow: 0 1px 1px #ffffff40; -webkit-text-stroke: 0.2cqw #e9dcc0; }
+.ch-rank, .ch-file { position: absolute; font-size: 2.1cqw; font-weight: 600; opacity: .6; color: #17120c; pointer-events: none; }
+.ch-rank { left: 3%; top: 2%; }
+.ch-file { right: 4%; bottom: 1%; }
+.ch-taken { min-height: 26px; width: min(100%, 600px, 100vh - 250px); display: flex; flex-wrap: wrap; gap: 1px; }
+.ch-taken .ch-piece { font-size: 21px; -webkit-text-stroke-width: 0.6px; }
+.ch-promote { display: flex; align-items: center; gap: 8px; }
+.ch-promote button { padding: 2px 10px; }
+.ch-promote .ch-piece { font-size: 30px; -webkit-text-stroke-width: 0.8px; }
+.ch-level { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Mahjongg (the tile faces are drawn in code until art is supplied) */
+.mj-table { position: relative; width: min(100%, 1040px, (100vh - 190px) * 1.42); aspect-ratio: 15.72 / 11.39; container-type: size; }
+.mj-tile { position: absolute; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2cqw;
+  background: linear-gradient(#f6eeda, #e4d8bb); color: #2a241a; border: 0.12cqw solid #8a7a58; border-radius: 0.7cqw;
+  box-shadow: 0.35cqw 0.35cqw 0 #b9a777, 0.6cqw 0.6cqw 0 #6f6243, 0.9cqw 0.9cqw 0.6cqw #0008; cursor: default; filter: brightness(.72); }
+.mj-tile.free { cursor: pointer; filter: none; }
+.mj-tile:hover { border-color: #8a7a58; }
+.mj-tile.free:hover { filter: brightness(1.08); }
+.mj-tile.picked { background: linear-gradient(#ffe9a8, #f2cf6b); outline: 0.3cqw solid var(--gold); filter: none; }
+.mj-tile.hinted { outline: 0.35cqw solid #5fc9a8; filter: none; animation: mj-hint .5s ease-in-out infinite alternate; }
+@keyframes mj-hint { to { outline-color: #b7f5dc; } }
+.mj-tile:focus-visible { outline: 0.35cqw solid var(--gold); }
+.mj-main { font: 700 3.1cqw/1 Georgia, "Times New Roman", serif; }
+.mj-sub { font-size: 1.05cqw; line-height: 1; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
+.mj-tile.dot .mj-main { color: #1f5fa8; }
+.mj-tile.bam .mj-main { color: #2c7a3d; }
+.mj-tile.chr .mj-main { color: #a3312b; }
+.mj-tile.wind .mj-main { color: #2a241a; }
+.mj-tile.dragon-red .mj-main { color: #c0392b; }
+.mj-tile.dragon-green .mj-main { color: #1e8449; }
+.mj-tile.dragon-white .mj-main { color: #5d6d7e; }
+.mj-tile.flower .mj-main { color: #b0478f; }
+.mj-tile.season .mj-main { color: #c27c0e; }
+@media (prefers-reduced-motion: reduce) { .mj-tile.hinted { animation: none; } }

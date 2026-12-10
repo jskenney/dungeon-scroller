@@ -3,7 +3,7 @@
   "kind": "object",
   "notes": [
     "A mini-game object with \"built\": true opens a real game: \"solitaire\" is classic draw-one solitaire with no limit on going through the stock. \"reward\" is what each game won gives, in the same words as \"gives\" (hp, mp, gold, score, keys, boost), plus maxHp and maxMp, which raise the hero's maximum for good. \"deck\" is the card deck it starts with: dungeon, hero or npc. Leave \"reward\" out for a game played only for fun.",
-    "The games: \"solitaire\"; \"dice\" (Farkle against an opponent; \"target\" is the total that wins); \"snake\" (\"target\" apples to eat; \"cols\" and \"rows\" set the board); \"blocks\" (a tower \"target\" blocks high; \"speed\" and \"block\" set how fast the block slides and how wide it starts).",
+    "The games: \"solitaire\"; \"dice\" (Farkle against an opponent; \"target\" is the total that wins); \"snake\" (\"target\" apples to eat; \"cols\" and \"rows\" set the board); \"blocks\" (a tower \"target\" blocks high; \"speed\" and \"block\" set how fast the block slides and how wide it starts); \"chess\" (full chess as White against the game; \"level\" 1 to 3 is how strong the opponent starts, and the player can change it); \"mahjongg\" (mahjong solitaire on the turtle layout).",
     "Each win of the same game is worth less than the one before: the amounts in \"reward\" are multiplied by \"rewardDecay\" (0.5 unless set here or as rules.minigameRewardDecay in the site configuration) once for every earlier win by that hero, and never fall below \"rewardFloor\" (1). Set rewardDecay to 1 for the same reward every time.",
     "use: touch = taken by walking into it; interact = press the interact key inside its box; attack = hit it; none = scenery.",
     "box is the touch, interaction or hit area relative to the pivot. A solid object also blocks movement with this box.",
@@ -215,6 +215,8 @@
       "use": "interact",
       "behaviour": "minigame",
       "game": "mahjongg",
+      "built": true,
+      "reward": { "gold": 60 },
       "box": { "x": -32, "y": -37, "w": 66, "h": 37 }
     },
     "board_game": {
@@ -223,7 +225,10 @@
       "card": "../assets/cards/chess_set_card.json",
       "use": "interact",
       "behaviour": "minigame",
-      "game": "board",
+      "game": "chess",
+      "built": true,
+      "level": 2,
+      "reward": { "maxHp": 10, "maxMp": 10 },
       "box": { "x": -30, "y": -28, "w": 60, "h": 28 }
     },
     "computer_game": {

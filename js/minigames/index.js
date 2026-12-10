@@ -14,6 +14,8 @@ import { solitaireScreen } from './solitaireView.js';
 import { farkleScreen } from './farkleView.js';
 import { snakeScreen } from './snakeView.js';
 import { towerScreen } from './towerView.js';
+import { chessScreen } from './chessView.js';
+import { mahjongScreen } from './mahjongView.js';
 
 function needDecks(atlases) {
   const decks = atlases.filter(a => a.layouts?.pips);
@@ -30,5 +32,7 @@ export const MINIGAMES = {
   },
   dice: { name: 'Dice', offer: 'Play a game of dice?', wins: 'Each game you win', open: farkleScreen },
   snake: { name: 'Snake', offer: 'Play Snake on the old machine?', wins: 'Each time you reach the target', open: snakeScreen },
+  chess: { name: 'Chess', offer: 'Play a game of chess?', wins: 'Each game you win', open: chessScreen },
+  mahjongg: { name: 'Mahjongg', offer: 'Play a game of mahjongg?', wins: 'Each table you clear', open: mahjongScreen },
   blocks: { name: 'Building blocks', offer: 'Build a tower of blocks?', wins: 'Each time you reach the target', open: towerScreen },
 };
